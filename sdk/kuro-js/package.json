@@ -1,0 +1,16 @@
+{
+  "name": "@kuroai/sdk",
+  "version": "0.1.0",
+  "description": "Official TypeScript SDK for the KuroAI API",
+  "license": "MIT",
+  "author": "KuroAI",
+  "repository": { "type": "git", "url": "https://github.com/kuroai/kuroai", "directory": "sdk/kuro-js" },
+  "keywords": ["kuroai", "ai", "llm", "sdk"],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "files": ["dist", "README.md", "LICENSE"],
+  "scripts": { "build": "tsup src/index.ts --format esm --dts", "prepublishOnly": "bun run build" },
+  "devDependencies": { "tsup": "^8.3.5", "typescript": "^5.7.2" }
+}

@@ -1,0 +1,10 @@
+export type Wallet = { id: string; organization_id: string; balance_fcfa: string | number; currency: string; created_at: string };
+export type UsageBreakdown = { request_count: number; total_tokens: number; provider_cost: string | number; customer_price: string | number; average_latency_ms: number };
+export type UsageSummary = UsageBreakdown & { by_model: Record<string, UsageBreakdown>; by_provider: Record<string, UsageBreakdown> };
+export type UsageLog = { id: string; api_key_id: string | null; project_id: string | null; model: string; provider: string; input_tokens: number; output_tokens: number; total_tokens: number; latency_ms: number; provider_cost: string | number; customer_price: string | number; status: string; created_at: string };
+export type UsagePage = { items: UsageLog[]; page: number; page_size: number; total: number; pages: number };
+export type Transaction = { id: string; wallet_id: string; type: string; provider: string; amount_fcfa: string | number; reference: string; status: string; metadata: Record<string, unknown>; created_at: string };
+export type TransactionPage = { items: Transaction[]; page: number; page_size: number; total: number; pages: number };
+export type ApiKey = { id: string; project_id: string; name: string; key_prefix: string; last_used_at: string | null; is_active: boolean; created_at: string; key?: string };
+export type AIModel = { slug: string; display_name: string; provider: string; context_window: number; input_price: string | number; output_price: string | number; active: boolean };
+export type Project = { id: string; organization_id: string; name: string; description: string | null; created_at: string };
