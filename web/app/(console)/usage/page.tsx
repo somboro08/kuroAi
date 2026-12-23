@@ -20,7 +20,7 @@ export default function UsagePage() {
   const models = Object.entries(summary.data?.by_model ?? {}).map(([name, item]) => ({ name, requêtes: item.request_count, tokens: item.total_tokens }));
 
   return <>
-    <PageHeader eyebrow="Observabilité" title="Consommation" description="Suivez les appels, les tokens et les coûts retournés par l’API." action={<label className="flex items-center gap-2 text-xs text-muted">Projet<select aria-label="Filtrer par projet" value={projectId} onChange={event => { setProjectId(event.target.value); setPage(1); }} className="h-9 max-w-[220px] rounded-md border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-cyan"><option value="">Tous les projets</option>{projects.data?.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>} />
+    <PageHeader eyebrow="Observabilité" title="Consommation" description="Suivez les appels, les tokens et les coûts retournés par l’API." action={<label className="flex items-center gap-2 text-xs text-muted">Projet<select aria-label="Filtrer par projet" value={projectId} onChange={event => { setProjectId(event.target.value); setPage(1); }} className="h-9 max-w-[220px] rounded-md border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-accent"><option value="">Tous les projets</option>{projects.data?.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>} />
 
     <section className="grid border-y border-line sm:grid-cols-2 xl:grid-cols-4">
       <Metric icon={BarChart3} label="Requêtes" value={(summary.data?.request_count ?? 0).toLocaleString("fr-FR")} />
