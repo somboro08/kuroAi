@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { BarChart3, Coins, Gauge } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "@/lib/api";
-import { Card, EmptyState, ErrorState, formatDate, formatFcfa, Loading, PageHeader, StatusBadge } from "@/components/ui";
+import { Card, EmptyState, ErrorState, formatDate, formatFcfa, LoadingSkeleton, PageHeader, StatusBadge } from "@/components/ui";
 
 export default function UsagePage() {
   const [projectId, setProjectId] = useState("");
@@ -14,7 +14,7 @@ export default function UsagePage() {
   const summary = useQuery({ queryKey: ["usage-summary", projectId], queryFn: () => api.usageSummary(projectId || undefined) });
   const usage = useQuery({ queryKey: ["usage", page, projectId], queryFn: () => api.usage(page, projectId || undefined) });
 
-  if (projects.isLoading || summary.isLoading || usage.isLoading) return <><PageHeader eyebrow="Observabilité" title="Consommation" description="Suivez les appels, les tokens et les coûts retournés par l’API." /><Loading /></>;
+  if (projects.isLoading || summary.isLoading || usage.isLoading) return <><PageHeader eyebrow="Observabilité" title="Consommation" description="Suivez les appels, les tokens et les coûts retournés par l’API." /><LoadingSkeleton rows={5} /></>;
   if (projects.error || summary.error || usage.error) return <ErrorState message="Les données de consommation sont indisponibles." onRetry={() => { void projects.refetch(); void summary.refetch(); void usage.refetch(); }} />;
 
   const models = Object.entries(summary.data?.by_model ?? {}).map(([name, item]) => ({ name, requêtes: item.request_count, tokens: item.total_tokens }));
