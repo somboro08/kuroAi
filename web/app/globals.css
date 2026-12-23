@@ -86,6 +86,7 @@ button:not(:disabled):active { transform: translateY(1px); }
   body { font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .skeleton::after { animation: none !important; transform: none; background: transparent; }
   *, *::before, *::after {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
