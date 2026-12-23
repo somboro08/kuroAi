@@ -37,7 +37,13 @@ button:disabled, input:disabled, select:disabled, textarea:disabled {
 input::placeholder, textarea::placeholder { color: #a1a1a1; opacity: 1; }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 select { color: var(--text-primary); }
-button, a, input, select { -webkit-tap-highlight-color: transparent; }
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+[aria-busy="true"] { cursor: progress; }
+:where(input, select, textarea) { min-width: 0; }
+:where(table) { border-collapse: collapse; }
+:where(th) { font-weight: 500; text-align: left; }
+:where(td, th) { vertical-align: middle; }
+:where(a) { text-underline-offset: 3px; }
 button, a {
   transition: color 140ms ease-out, background-color 140ms ease-out, border-color 140ms ease-out, opacity 140ms ease-out, transform 140ms ease-out;
 }
