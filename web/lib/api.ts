@@ -22,7 +22,7 @@ export const api = {
   walletSummary: (organizationId?: string) => request<WalletActivitySummary>(`/wallet/summary${organizationId ? `?organization_id=${encodeURIComponent(organizationId)}` : ""}`),
   usageSummary: (projectId?: string) => request<UsageSummary>(`/usage/summary${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`),
   usage: (page = 1, projectId?: string) => request<UsagePage>(`/usage?page=${page}&page_size=50${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}`),
-  transactions: (page = 1, organizationId?: string) => request<TransactionPage>(`/wallet/transactions?page=${page}&page_size=50${organizationId ? `&organization_id=${encodeURIComponent(organizationId)}` : ""}`),
+  transactions: (page = 1, organizationId?: string, transactionType?: string, transactionStatus?: string) => request<TransactionPage>(`/wallet/transactions?page=${page}&page_size=50${organizationId ? `&organization_id=${encodeURIComponent(organizationId)}` : ""}${transactionType ? `&transaction_type=${encodeURIComponent(transactionType)}` : ""}${transactionStatus ? `&transaction_status=${encodeURIComponent(transactionStatus)}` : ""}`),
   models: async () => {
     const response = await request<{ object: "list"; data: ModelListItem[] }>("/models");
     return response.data.map((model): AIModel => ({ slug: model.id, display_name: model.display_name, provider: model.owned_by, context_window: model.context_window, input_price: model.input_price, output_price: model.output_price, active: true }));
