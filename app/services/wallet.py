@@ -3,7 +3,7 @@ from math import ceil
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.models.ai_model import AIModel
@@ -104,6 +104,19 @@ def actual_chat_cost(db: Session, model_slug: str, provider: str, input_tokens: 
     return (Decimal(input_tokens) * rule.input_fcfa_per_million + Decimal(output_tokens) * rule.output_fcfa_per_million) / Decimal(1_000_000)
 
 
+def summarize_wallet(db: Session, organization_id: UUID) -> dict:
+    wallet = get_or_create_wallet(db, organization_id)
+    totals = db.execute(
+        select(
+            func.coalesce(func.sum(case(( (Transaction.type == "deposit") & (Transaction.status == "success"), Transaction.amount_fcfa), else_=0)), 0).label("deposits"),
+            func.coalesce(func.sum(case((Transaction.type == "api_usage", Transaction.amount_fcfa), else_=0)), 0).label("usage"),
+            func.coalesce(func.sum(case(( (Transaction.type == "deposit") & (Transaction.status == "pending"), Transaction.amount_fcfa), else_=0)), 0).label("pending"),
+            func.count(Transaction.id).label("transaction_count"),
+        ).select_from(Transaction).where(Transaction.wallet_id == wallet.id)
+    ).one()
+    return {"balance_fcfa": wallet.balance_fcfa, "total_deposits_fcfa": totals.deposits, "total_usage_fcfa": totals.usage, "pending_deposits_fcfa": totals.pending, "transaction_count": totals.transaction_count}
+
+
 def list_transactions(db: Session, organization_id: UUID, page: int, page_size: int) -> tuple[list[Transaction], int]:
     query = select(Transaction).join(Wallet).where(Wallet.organization_id == organization_id).order_by(Transaction.created_at.desc())
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
@@ -123,7 +136,6 @@ def initiate_mobile_money(db: Session, organization_id: UUID, provider: str, amo
 
 
 def handle_mobile_money_webhook(db: Session, reference: str, webhook_status: str, metadata: dict) -> Transaction:
-    transaction = db.scalar(select(Transaction).where(Transaction.reference == reference))
     transaction = db.scalar(select(Transaction).where(Transaction.reference == reference).with_for_update())
     if transaction is None or transaction.type != "deposit":
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
