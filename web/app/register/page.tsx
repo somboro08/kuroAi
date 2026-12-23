@@ -31,7 +31,7 @@ export default function RegisterPage() {
     }
   }
 
-  return <AuthLayout eyebrow="Créer un compte" title="Commencez avec KuroAI." description="Votre espace et son portefeuille seront créés à l’inscription." footer={<>Vous avez déjà un compte ? <Link className="font-medium text-ink hover:text-cyan" href="/login">Se connecter</Link></>}>
+  return <AuthLayout eyebrow="Créer un compte" title="Commencez avec KuroAI." description="Votre espace et son portefeuille seront créés à l’inscription." footer={<>Vous avez déjà un compte ? <Link className="font-medium text-ink hover:text-accent" href="/login">Se connecter</Link></>}>
     <form onSubmit={submit} className="mt-6 space-y-4">
       <label className="block text-xs font-medium text-ink" htmlFor="fullname">Nom complet<input id="fullname" required minLength={2} maxLength={150} autoComplete="name" value={fullname} onChange={event => setFullname(event.target.value)} className={fieldClass} /></label>
       <label className="block text-xs font-medium text-ink" htmlFor="email">Adresse e-mail<input id="email" required type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} className={fieldClass} placeholder="vous@entreprise.com" /></label>
