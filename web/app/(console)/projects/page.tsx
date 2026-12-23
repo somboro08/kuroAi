@@ -14,6 +14,7 @@ export default function ProjectsPage() {
   const [description, setDescription] = useState("");
   const [organizationId, setOrganizationId] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [createdProjectName, setCreatedProjectName] = useState("");
 
   useEffect(() => {
     if (!organizationId && organizations.data?.[0]) setOrganizationId(organizations.data[0].id);
@@ -21,7 +22,8 @@ export default function ProjectsPage() {
 
   const create = useMutation({
     mutationFn: () => api.createProject(organizationId, name.trim(), description.trim() || undefined),
-    onSuccess: () => {
+    onSuccess: project => {
+      setCreatedProjectName(project.name);
       setName("");
       setDescription("");
       setFormOpen(false);
@@ -39,9 +41,10 @@ export default function ProjectsPage() {
 
   return <>
     <PageHeader eyebrow="Développement" title="Projets" description="Organisez vos intégrations et rattachez vos clés API à un projet." action={<button onClick={() => setFormOpen(value => !value)} disabled={!organizations.data?.length} className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3 text-[13px] font-medium text-white hover:bg-[#e63500] disabled:opacity-50"><Plus size={15} />Nouveau projet</button>} />
+    {createdProjectName && <p role="status" aria-live="polite" className="mb-4 rounded-md border border-[#cce5d6] bg-white px-3 py-2.5 text-xs text-[#267346]">Projet « {createdProjectName} » créé avec succès.</p>}
     {formOpen && <Card className="mb-6 max-w-2xl p-5">
       <h2 className="text-sm font-medium">Créer un projet</h2>
-      <form onSubmit={submit} className="mt-4 grid gap-4 sm:grid-cols-2">
+      <form onSubmit={submit} aria-busy={create.isPending} className="mt-4 grid gap-4 sm:grid-cols-2">
         <label className="block text-xs font-medium text-ink">Nom du projet<input required minLength={1} maxLength={150} value={name} onChange={event => setName(event.target.value)} className="mt-1.5 h-10 w-full rounded-md border border-line bg-white px-3 text-sm outline-none focus:border-accent" placeholder="Application production" /></label>
         <label className="block text-xs font-medium text-ink">Organisation<select required value={organizationId} onChange={event => setOrganizationId(event.target.value)} className="mt-1.5 h-10 w-full rounded-md border border-line bg-white px-3 text-sm outline-none focus:border-accent">{organizations.data?.map(organization => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</select></label>
         <label className="block text-xs font-medium text-ink sm:col-span-2">Description<input maxLength={2000} value={description} onChange={event => setDescription(event.target.value)} className="mt-1.5 h-10 w-full rounded-md border border-line bg-white px-3 text-sm outline-none focus:border-accent" placeholder="Usage prévu pour ce projet" /></label>
