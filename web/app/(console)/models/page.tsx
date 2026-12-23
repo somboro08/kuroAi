@@ -7,7 +7,7 @@ import { Card, EmptyState, ErrorState, LoadingSkeleton, PageHeader, StatusBadge 
 
 export default function ModelsPage() {
   const models = useQuery({ queryKey: ["models"], queryFn: api.models });
-  if (models.isLoading) return <><PageHeader eyebrow="Catalogue" title="Modèles" description="Les modèles actifs exposés par votre instance KuroAI." /><LoadingSkeleton rows={5} /></>;
+  if (models.isLoading) return <><PageHeader eyebrow="Catalogue" title="Modèles" description="Les modèles actifs exposés par votre instance KuroAI." /><LoadingSkeleton rows={5} variant="table" /></>;
   if (models.error) return <ErrorState message="Impossible de charger le catalogue des modèles." onRetry={() => void models.refetch()} />;
 
   return <>
