@@ -117,8 +117,13 @@ def summarize_wallet(db: Session, organization_id: UUID) -> dict:
     return {"balance_fcfa": wallet.balance_fcfa, "total_deposits_fcfa": totals.deposits, "total_usage_fcfa": totals.usage, "pending_deposits_fcfa": totals.pending, "transaction_count": totals.transaction_count}
 
 
-def list_transactions(db: Session, organization_id: UUID, page: int, page_size: int) -> tuple[list[Transaction], int]:
-    query = select(Transaction).join(Wallet).where(Wallet.organization_id == organization_id).order_by(Transaction.created_at.desc())
+def list_transactions(db: Session, organization_id: UUID, page: int, page_size: int, transaction_type: str | None = None, transaction_status: str | None = None) -> tuple[list[Transaction], int]:
+    query = select(Transaction).join(Wallet).where(Wallet.organization_id == organization_id)
+    if transaction_type is not None:
+        query = query.where(Transaction.type == transaction_type)
+    if transaction_status is not None:
+        query = query.where(Transaction.status == transaction_status)
+    query = query.order_by(Transaction.created_at.desc())
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     return list(db.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()), total
 
