@@ -3,11 +3,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Boxes } from "lucide-react";
 import { api } from "@/lib/api";
-import { Card, EmptyState, ErrorState, Loading, PageHeader, StatusBadge } from "@/components/ui";
+import { Card, EmptyState, ErrorState, LoadingSkeleton, PageHeader, StatusBadge } from "@/components/ui";
 
 export default function ModelsPage() {
   const models = useQuery({ queryKey: ["models"], queryFn: api.models });
-  if (models.isLoading) return <><PageHeader eyebrow="Catalogue" title="Modèles" description="Les modèles actifs exposés par votre instance KuroAI." /><Loading /></>;
+  if (models.isLoading) return <><PageHeader eyebrow="Catalogue" title="Modèles" description="Les modèles actifs exposés par votre instance KuroAI." /><LoadingSkeleton rows={5} /></>;
   if (models.error) return <ErrorState message="Impossible de charger le catalogue des modèles." onRetry={() => void models.refetch()} />;
 
   return <>
