@@ -46,11 +46,16 @@ def _locked_wallet(db: Session, organization_id: UUID) -> Wallet:
 
 
 def debit_wallet(db: Session, organization_id: UUID, amount_fcfa: Decimal, reference: str, metadata: dict | None = None) -> Transaction:
+    if amount_fcfa <= 0:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Debit amount must be greater than zero")
     existing = db.scalar(select(Transaction).where(Transaction.reference == reference))
     if existing is not None:
+        existing_wallet = db.get(Wallet, existing.wallet_id)
+        if existing_wallet is None or existing_wallet.organization_id != organization_id or existing.type != "api_usage":
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Transaction reference already used")
         return existing
     wallet = _locked_wallet(db, organization_id)
-    if amount_fcfa < 0 or wallet.balance_fcfa < amount_fcfa:
+    if wallet.balance_fcfa < amount_fcfa:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
     wallet.balance_fcfa -= amount_fcfa
@@ -62,8 +67,13 @@ def debit_wallet(db: Session, organization_id: UUID, amount_fcfa: Decimal, refer
 
 
 def credit_wallet(db: Session, organization_id: UUID, amount_fcfa: Decimal, provider: str, reference: str, metadata: dict | None = None) -> Transaction:
+    if amount_fcfa <= 0:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Credit amount must be greater than zero")
     existing = db.scalar(select(Transaction).where(Transaction.reference == reference))
     if existing is not None:
+        existing_wallet = db.get(Wallet, existing.wallet_id)
+        if existing_wallet is None or existing_wallet.organization_id != organization_id or existing.type != "deposit":
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Transaction reference already used")
         return existing
     wallet = _locked_wallet(db, organization_id)
     wallet.balance_fcfa += amount_fcfa
@@ -101,6 +111,8 @@ def list_transactions(db: Session, organization_id: UUID, page: int, page_size: 
 
 
 def initiate_mobile_money(db: Session, organization_id: UUID, provider: str, amount_fcfa: Decimal, phone_number: str) -> Transaction:
+    if amount_fcfa <= 0:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Deposit amount must be greater than zero")
     wallet = get_or_create_wallet(db, organization_id)
     reference = f"mm_{provider}_{uuid4().hex}"
     transaction = Transaction(wallet_id=wallet.id, type="deposit", provider=provider, amount_fcfa=amount_fcfa, reference=reference, status="pending", metadata_json={"phone_number": phone_number})
@@ -112,6 +124,7 @@ def initiate_mobile_money(db: Session, organization_id: UUID, provider: str, amo
 
 def handle_mobile_money_webhook(db: Session, reference: str, webhook_status: str, metadata: dict) -> Transaction:
     transaction = db.scalar(select(Transaction).where(Transaction.reference == reference))
+    transaction = db.scalar(select(Transaction).where(Transaction.reference == reference).with_for_update())
     if transaction is None or transaction.type != "deposit":
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
     if transaction.status != "pending":
