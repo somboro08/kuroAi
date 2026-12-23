@@ -95,7 +95,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </aside>
 
     {open && <button aria-label="Fermer le menu" className="fixed inset-0 z-30 bg-[#353535]/20 lg:hidden" onClick={() => setOpen(false)} />}
-    <main className="min-h-screen lg:pl-[232px]">
+    <div className="min-h-screen lg:pl-[232px]">
       <a href="#main-content" className="absolute left-4 top-2 z-[60] -translate-y-20 rounded-md bg-white px-3 py-2 text-xs font-medium text-ink shadow-soft transition-transform focus:translate-y-0">Aller au contenu</a>
       <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur-sm sm:px-6 lg:px-8">
         <button onClick={() => setOpen(true)} aria-expanded={open} aria-controls="kuroai-sidebar" className="grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-secondary lg:hidden" aria-label="Ouvrir le menu"><Menu size={18} /></button>
@@ -106,6 +106,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
       <main id="main-content" tabIndex={-1} className="page-enter mx-auto max-w-[1320px] px-4 py-6 outline-none focus-visible:outline-none sm:px-6 sm:py-8 lg:px-9">{children}</main>
-    </main>
+    </div>
   </div>;
 }
