@@ -36,7 +36,7 @@ export default function ProjectsPage() {
     create.mutate();
   }
 
-  if (projects.isLoading || organizations.isLoading) return <><PageHeader eyebrow="Développement" title="Projets" description="Séparez les environnements et les accès de votre équipe." /><LoadingSkeleton rows={5} /></>;
+  if (projects.isLoading || organizations.isLoading) return <><PageHeader eyebrow="Développement" title="Projets" description="Séparez les environnements et les accès de votre équipe." /><LoadingSkeleton rows={5} variant="list" /></>;
   if (projects.error || organizations.error) return <ErrorState message="Impossible de charger les projets ou les organisations." onRetry={() => { void projects.refetch(); void organizations.refetch(); }} />;
 
   return <>
