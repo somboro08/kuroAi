@@ -31,7 +31,7 @@ export default function LoginPage() {
     }
   }
 
-  return <AuthLayout eyebrow="Connexion" title="Bon retour." description="Connectez-vous à votre espace KuroAI." footer={<>Pas encore de compte ? <Link className="font-medium text-ink hover:text-cyan" href="/register">Créer un compte</Link></>}>
+  return <AuthLayout eyebrow="Connexion" title="Bon retour." description="Connectez-vous à votre espace KuroAI." footer={<>Pas encore de compte ? <Link className="font-medium text-ink hover:text-accent" href="/register">Créer un compte</Link></>}>
     <form onSubmit={submit} className="mt-6 space-y-4">
       <label className="block text-xs font-medium text-ink" htmlFor="email">Adresse e-mail<input id="email" required type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} className={fieldClass} placeholder="vous@entreprise.com" /></label>
       <label className="block text-xs font-medium text-ink" htmlFor="password">Mot de passe<input id="password" required type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} className={fieldClass} /></label>
