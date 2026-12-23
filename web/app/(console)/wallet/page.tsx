@@ -12,6 +12,7 @@ export default function WalletPage() {
   const [organizationId, setOrganizationId] = useState("");
   const selectedOrganizationId = organizationId || organizations.data?.[0]?.id;
   const wallet = useQuery({ queryKey: ["wallet", selectedOrganizationId], queryFn: () => api.wallet(selectedOrganizationId), enabled: organizations.isSuccess });
+  const summary = useQuery({ queryKey: ["wallet-summary", selectedOrganizationId], queryFn: () => api.walletSummary(selectedOrganizationId), enabled: organizations.isSuccess });
   const [show, setShow] = useState(false);
   const [amount, setAmount] = useState("");
   const [provider, setProvider] = useState("mtn");
@@ -35,8 +36,8 @@ export default function WalletPage() {
   }, [organizations.data?.length, queryClient, wallet.data]);
 
   function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setMessage(""); topUp.mutate(); }
-  if (wallet.isLoading || organizations.isLoading) return <><PageHeader eyebrow="Facturation" title="Portefeuille" description="Solde prépayé de l’organisation en FCFA." /><LoadingSkeleton rows={2} variant="wallet" /></>;
-  if (wallet.error || organizations.error) return <ErrorState message="Impossible de charger le portefeuille." onRetry={() => { void wallet.refetch(); void organizations.refetch(); }} />;
+  if (wallet.isLoading || summary.isLoading || organizations.isLoading) return <><PageHeader eyebrow="Facturation" title="Portefeuille" description="Solde prépayé de l’organisation en FCFA." /><LoadingSkeleton rows={2} variant="wallet" /></>;
+  if (wallet.error || summary.error || organizations.error) return <ErrorState message="Impossible de charger le portefeuille." onRetry={() => { void wallet.refetch(); void summary.refetch(); void organizations.refetch(); }} />;
   const organization = organizations.data?.find(item => item.id === wallet.data?.organization_id);
 
   return <>
@@ -51,6 +52,17 @@ export default function WalletPage() {
         <p className="mt-2 text-xs leading-5 text-muted">MTN, Moov et Orange sont proposés en mode simulation. Aucun paiement réel n’est traité dans cette version.</p>
       </section>
     </div>
+
+    <section className="mt-8">
+      <div className="mb-3 flex items-center justify-between"><h2 className="text-sm font-medium">Activité financière</h2><span className="text-[11px] text-muted">{summary.data?.transaction_count ?? 0} opération(s)</span></div>
+      <div className="grid grid-cols-2 border-y border-line sm:grid-cols-4">
+        <div className="py-4 pr-3"><p className="text-xs text-muted">Total des dépôts confirmés</p><p className="mt-2 text-base font-medium tabular-nums">{formatFcfa(summary.data?.total_deposits_fcfa ?? 0)}</p></div>
+        <div className="border-l border-line py-4 pl-3 sm:pl-4"><p className="text-xs text-muted">Dépenses API</p><p className="mt-2 text-base font-medium tabular-nums">{formatFcfa(summary.data?.total_usage_fcfa ?? 0)}</p></div>
+        <div className="border-t border-line py-4 pr-3 sm:border-t-0 sm:border-l sm:pl-4"><p className="text-xs text-muted">Dépôts en attente</p><p className="mt-2 text-base font-medium tabular-nums">{formatFcfa(summary.data?.pending_deposits_fcfa ?? 0)}</p></div>
+        <div className="border-l border-t border-line py-4 pl-3 sm:border-t-0 sm:pl-4"><p className="text-xs text-muted">Solde actuel</p><p className="mt-2 text-base font-medium tabular-nums">{formatFcfa(summary.data?.balance_fcfa ?? wallet.data?.balance_fcfa ?? 0)}</p></div>
+      </div>
+      <p className="mt-2 text-[11px] text-muted">Les totaux sont calculés à partir des transactions enregistrées pour cette organisation.</p>
+    </section>
 
     {message && <p role="status" className="mt-5 rounded-md border border-[#eadbb8] bg-[#fcf8ee] px-3 py-2.5 text-xs text-[#805a00]">{message}</p>}
     {topUp.error && <p role="alert" className="mt-5 rounded-md border border-[#efc7c2] bg-[#fff5f3] px-3 py-2.5 text-xs text-danger">{topUp.error.message}</p>}
