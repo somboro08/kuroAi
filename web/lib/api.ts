@@ -1,4 +1,4 @@
-import type { AIModel, ApiKey, ModelListItem, Organization, Project, TransactionPage, UsagePage, UsageSummary, User, Wallet } from "@/lib/types";
+import type { AIModel, ApiKey, ModelListItem, Organization, Project, TransactionPage, UsagePage, UsageSummary, User, Wallet, WalletActivitySummary } from "@/lib/types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
@@ -19,6 +19,7 @@ export const api = {
   me: () => request<User>("/auth/me"),
   health: () => request<{ status: string }>("/health"),
   wallet: (organizationId?: string) => request<Wallet>(`/wallet${organizationId ? `?organization_id=${encodeURIComponent(organizationId)}` : ""}`),
+  walletSummary: (organizationId?: string) => request<WalletActivitySummary>(`/wallet/summary${organizationId ? `?organization_id=${encodeURIComponent(organizationId)}` : ""}`),
   usageSummary: (projectId?: string) => request<UsageSummary>(`/usage/summary${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`),
   usage: (page = 1, projectId?: string) => request<UsagePage>(`/usage?page=${page}&page_size=50${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}`),
   transactions: (page = 1, organizationId?: string) => request<TransactionPage>(`/wallet/transactions?page=${page}&page_size=50${organizationId ? `&organization_id=${encodeURIComponent(organizationId)}` : ""}`),
