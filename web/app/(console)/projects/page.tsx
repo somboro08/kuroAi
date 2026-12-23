@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderKanban, Plus } from "lucide-react";
+import { FolderKanban, Pencil, Plus } from "lucide-react";
 import { api } from "@/lib/api";
 import { Card, EmptyState, ErrorState, formatDate, LoadingSkeleton, PageHeader } from "@/components/ui";
 
@@ -16,6 +16,9 @@ export default function ProjectsPage() {
   const [organizationId, setOrganizationId] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [createdProjectName, setCreatedProjectName] = useState("");
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editDescription, setEditDescription] = useState("");
 
   useEffect(() => {
     if (!organizationId && organizations.data?.[0]) setOrganizationId(organizations.data[0].id);
@@ -30,6 +33,11 @@ export default function ProjectsPage() {
       setFormOpen(false);
       queryClient.invalidateQueries({ queryKey: ["projects"] });
     },
+  });
+
+  const update = useMutation({
+    mutationFn: (input: { id: string; name: string; description: string }) => api.updateProject(input.id, { name: input.name.trim(), description: input.description.trim() || null }),
+    onSuccess: () => { setEditingProjectId(null); queryClient.invalidateQueries({ queryKey: ["projects"] }); },
   });
 
   function submit(event: FormEvent<HTMLFormElement>) {
