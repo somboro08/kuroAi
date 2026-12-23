@@ -27,7 +27,7 @@ export default function OrganizationsPage() {
   }
 
   if (organizations.isLoading) {
-    return <><PageHeader eyebrow="Workspace" title="Organisations" description="Gérez vos espaces de travail KuroAI." /><LoadingSkeleton rows={5} /></>;
+    return <><PageHeader eyebrow="Workspace" title="Organisations" description="Gérez vos espaces de travail KuroAI." /><LoadingSkeleton rows={5} variant="list" /></>;
   }
   if (organizations.error) return <ErrorState message="Impossible de charger les organisations." onRetry={() => void organizations.refetch()} />;
 
