@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Activity, BarChart3, BookOpen, Boxes, Building2, CreditCard, KeyRound, LayoutDashboard, LogOut, Menu, Receipt, X, Zap, FolderKanban } from "lucide-react";
+import { BarChart3, BookOpen, Boxes, Building2, CreditCard, KeyRound, LayoutDashboard, LogOut, Menu, Receipt, X, Zap, FolderKanban } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -39,6 +39,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!localStorage.getItem("kuroai_token")) router.replace("/login");
   }, [router]);
 
+  useEffect(() => { setOpen(false); }, [pathname]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
   function logout() {
     localStorage.removeItem("kuroai_token");
     queryClient.clear();
@@ -46,10 +55,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return <div className="min-h-screen bg-canvas">
-    <aside className={`fixed inset-y-0 left-0 z-40 flex w-[232px] flex-col border-r border-line bg-white px-3 py-4 transition-transform duration-[180ms] ease-out lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
+    <aside id="kuroai-sidebar" aria-label="Navigation principale" className={`fixed inset-y-0 left-0 z-40 flex w-[232px] flex-col border-r border-line bg-white px-3 py-4 transition-transform duration-[180ms] ease-out lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
       <div className="flex h-10 items-center justify-between px-2">
         <Link href="/dashboard" onClick={() => setOpen(false)} className="flex items-center gap-2.5 text-[15px] font-medium text-ink">
-          <span className="grid h-7 w-7 place-items-center rounded-md bg-cyan text-white"><Zap size={14} fill="currentColor" /></span>KuroAI
+          <span className="grid h-7 w-7 place-items-center rounded-md bg-accent text-white"><Zap size={14} fill="currentColor" /></span>KuroAI
         </Link>
         <button className="grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-secondary lg:hidden" onClick={() => setOpen(false)} aria-label="Fermer le menu"><X size={17} /></button>
       </div>
@@ -60,7 +69,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <nav aria-label={group.label} className="space-y-0.5">
             {group.items.map(({ href, label, icon: Icon }) => {
               const active = pathname === href || pathname.startsWith(`${href}/`);
-              return <Link key={href} href={href} aria-current={active ? "page" : undefined} onClick={() => setOpen(false)} className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] ${active ? "bg-[#fff0eb] font-medium text-cyan" : "text-muted hover:bg-secondary hover:text-ink"}`}>
+              return <Link key={href} href={href} aria-current={active ? "page" : undefined} onClick={() => setOpen(false)} className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] ${active ? "bg-[#fff0eb] font-medium text-accent" : "text-muted hover:bg-secondary hover:text-ink"}`}>
                 <Icon size={16} strokeWidth={1.8} />{label}
               </Link>;
             })}
@@ -81,14 +90,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     {open && <button aria-label="Fermer le menu" className="fixed inset-0 z-30 bg-[#353535]/20 lg:hidden" onClick={() => setOpen(false)} />}
     <main className="min-h-screen lg:pl-[232px]">
       <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur-sm sm:px-6 lg:px-8">
-        <button onClick={() => setOpen(true)} className="grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-secondary lg:hidden" aria-label="Ouvrir le menu"><Menu size={18} /></button>
+        <button onClick={() => setOpen(true)} aria-expanded={open} aria-controls="kuroai-sidebar" className="grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-secondary lg:hidden" aria-label="Ouvrir le menu"><Menu size={18} /></button>
         <div className="text-[13px] text-muted"><span className="hidden sm:inline">Console</span><span className="hidden px-2 text-line sm:inline">/</span><span className="text-ink">{pageNames[pathname.split("/")[1]] || "KuroAI"}</span></div>
         <div className="ml-auto flex items-center gap-2 text-[11px] text-muted" role="status" aria-live="polite">
-          <span className={`h-1.5 w-1.5 rounded-full ${health.data?.status === "ok" ? "bg-[#3b8f5a]" : health.isError ? "bg-danger" : "bg-[#c8a34a]"}`} />
+          <span className={`h-1.5 w-1.5 rounded-full ${["ok", "ready", "healthy"].includes(health.data?.status || "") ? "bg-[#3b8f5a]" : health.isError ? "bg-danger" : "bg-[#c8a34a]"}`} />
           <span className="hidden sm:inline">{health.data?.status === "ok" ? "API connectée" : health.isError ? "API indisponible" : "Vérification de l’API"}</span>
         </div>
       </header>
-      <div className="mx-auto max-w-[1320px] px-4 py-6 sm:px-6 sm:py-8 lg:px-9">{children}</div>
+      <div className="page-enter mx-auto max-w-[1320px] px-4 py-6 sm:px-6 sm:py-8 lg:px-9">{children}</div>
     </main>
   </div>;
 }
