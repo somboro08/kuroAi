@@ -42,7 +42,7 @@ export default function DocumentationPage() {
       <div>
         <div className="flex items-center justify-between"><div><h2 className="text-[16px] font-medium">Routes principales</h2><p className="mt-1 text-xs text-muted">Base URL : {API_URL}</p></div><StatusBadge>FastAPI</StatusBadge></div>
         <Card className="mt-4 overflow-hidden">
-          <div className="divide-y divide-line">{routes.map(([method, path, description]) => <div key={path} className="flex items-center gap-3 px-4 py-3"><span className={`w-11 shrink-0 rounded border px-1.5 py-1 text-center font-mono text-[9px] font-medium ${method === "POST" ? "border-[#efc7c2] bg-[#fff5f3] text-cyan" : "border-line bg-secondary text-muted"}`}>{method}</span><div className="min-w-0"><p className="truncate font-mono text-[11px] text-ink">{path}</p><p className="mt-0.5 truncate text-[11px] text-muted">{description}</p></div></div>)}</div>
+          <div className="divide-y divide-line">{routes.map(([method, path, description]) => <div key={path} className="flex items-center gap-3 px-4 py-3"><span className={`w-11 shrink-0 rounded border px-1.5 py-1 text-center font-mono text-[9px] font-medium ${method === "POST" ? "border-[#efc7c2] bg-[#fff5f3] text-accent" : "border-line bg-secondary text-muted"}`}>{method}</span><div className="min-w-0"><p className="truncate font-mono text-[11px] text-ink">{path}</p><p className="mt-0.5 truncate text-[11px] text-muted">{description}</p></div></div>)}</div>
         </Card>
       </div>
     </section>
