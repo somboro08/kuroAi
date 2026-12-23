@@ -1,8 +1,10 @@
+import json
+from collections.abc import AsyncIterator
 from typing import Any
 from app.core.config import get_settings
 from app.providers.base import BaseProvider
-from app.providers.errors import ProviderConfigurationError
-from app.providers.http import post_json
+from app.providers.errors import ProviderConfigurationError, ProviderRequestError
+from app.providers.http import post_json, post_sse
 
 class OpenAIProvider(BaseProvider):
     name = "openai"
@@ -17,6 +19,30 @@ class OpenAIProvider(BaseProvider):
     async def chat(self, model: str, messages: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
         payload = {"model": model, "messages": messages, **{key: value for key, value in kwargs.items() if value is not None}}
         return await post_json(f"{self.base_url}/chat/completions", {"Authorization": f"Bearer {self.api_key}"}, payload)
+
+    async def stream_chat(self, model: str, messages: list[dict[str, Any]], **kwargs: Any) -> AsyncIterator[dict[str, Any]]:
+        payload = {"model": model, "messages": messages, **{key: value for key, value in kwargs.items() if value is not None}}
+        payload.update(stream=True, stream_options={"include_usage": True})
+        async for frame in post_sse(f"{self.base_url}/chat/completions", {"Authorization": f"Bearer {self.api_key}"}, payload):
+            if frame["data"] == "[DONE]":
+                break
+            try:
+                chunk = json.loads(frame["data"])
+            except ValueError as exc:
+                raise ProviderRequestError("OpenAI returned malformed stream data") from exc
+            if chunk.get("error"):
+                raise ProviderRequestError("OpenAI stream failed")
+            if chunk.get("id"):
+                yield {"type": "start", "id": chunk["id"]}
+            for choice in chunk.get("choices", []):
+                text = (choice.get("delta") or {}).get("content")
+                if text:
+                    yield {"type": "text", "text": text}
+                if choice.get("finish_reason"):
+                    yield {"type": "finish", "reason": choice["finish_reason"]}
+            usage = chunk.get("usage")
+            if usage:
+                yield {"type": "usage", "input_tokens": usage.get("prompt_tokens", 0), "output_tokens": usage.get("completion_tokens", 0)}
 
     async def embeddings(self, model: str, input: str | list[str]) -> dict[str, Any]:
         return await post_json(f"{self.base_url}/embeddings", {"Authorization": f"Bearer {self.api_key}"}, {"model": model, "input": input})

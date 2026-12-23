@@ -44,7 +44,7 @@ models = client.models.list()
 
 The API key is sent as a Bearer token. Configure `base_url` to point to another KuroAI deployment. Common failures raise `APIError`, `AuthenticationError`, `RateLimitError` or `APIConnectionError`.
 
-Streaming uses Server-Sent Events. The current server adapter emits SSE after the provider has completed its response, so it does not yet provide token-by-token low-latency generation.
+Streaming uses Server-Sent Events and relays provider text deltas as they arrive. Provider credentials must be configured on the KuroAI server.
 
 ## Examples
 

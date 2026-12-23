@@ -23,6 +23,7 @@ export type ChatCompletionChunk = {
   created: number;
   model: string;
   choices: Array<{ index: number; delta: Partial<ChatMessage>; finish_reason: string | null }>;
+  usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
 };
 export type EmbeddingCreateParams = { model: string; input: string | string[] };
 export type Embedding = { object: "embedding"; index: number; embedding: number[] };

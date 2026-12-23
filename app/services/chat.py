@@ -1,3 +1,8 @@
+import asyncio
+import json
+import logging
+from collections.abc import AsyncIterator
+from contextlib import aclosing
 from time import perf_counter, time
 from typing import Any
 from uuid import uuid4
@@ -11,6 +16,93 @@ from app.providers.registry import provider_name_for_model
 from app.schemas.chat import ChatCompletionRequest
 from app.services.usage import record_usage
 from app.services.wallet import actual_chat_cost, debit_wallet, estimate_chat_cost, get_or_create_wallet, resolve_organization
+
+logger = logging.getLogger(__name__)
+
+
+async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRequest, api_key_id=None, authenticated_project_id=None) -> AsyncIterator[str]:
+    project_id = data.project_id or authenticated_project_id
+    if data.project_id is not None and authenticated_project_id is not None and data.project_id != authenticated_project_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="API key is scoped to another project")
+    if project_id is not None and db.scalar(select(Project).join(Organization).where(Project.id == project_id, Organization.owner_id == user.id)) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+    try:
+        provider_name = provider_name_for_model(data.model)
+        provider = provider_registry.get_provider(data.model)
+        provider_name = provider.name
+    except ProviderConfigurationError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    organization = None
+    if project_id is not None:
+        organization = resolve_organization(db, user, project_id)
+        wallet = get_or_create_wallet(db, organization.id)
+        estimated_cost = estimate_chat_cost(db, data.model, provider_name, [message.content for message in data.messages], data.max_tokens)
+        if wallet.balance_fcfa < estimated_cost:
+            raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
+
+    messages = [message.model_dump() for message in data.messages]
+    started_at = perf_counter()
+    created = int(time())
+    completion_id = f"chatcmpl-kuro-{uuid4().hex}"
+    input_tokens = output_tokens = 0
+    request_status = "error"
+    base = {"id": completion_id, "object": "chat.completion.chunk", "created": created, "model": data.model}
+
+    def sse(payload: dict[str, Any]) -> str:
+        return f"data: {json.dumps(payload, separators=(',', ':'))}\n\n"
+
+    async def events() -> AsyncIterator[str]:
+        nonlocal completion_id, input_tokens, output_tokens, request_status
+        role_sent = False
+        try:
+            async with aclosing(provider.stream_chat(model=data.model, messages=messages, temperature=data.temperature, max_tokens=data.max_tokens)) as provider_events:
+                async for event in provider_events:
+                    event_type = event.get("type")
+                    if event_type == "start" and event.get("id"):
+                        completion_id = str(event["id"])
+                        base["id"] = completion_id
+                    if not role_sent:
+                        yield sse({**base, "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]})
+                        role_sent = True
+                    if event_type == "text" and event.get("text"):
+                        yield sse({**base, "choices": [{"index": 0, "delta": {"content": event["text"]}, "finish_reason": None}]})
+                    elif event_type == "usage":
+                        input_tokens = int(event.get("input_tokens", input_tokens) or 0)
+                        output_tokens = int(event.get("output_tokens", output_tokens) or 0)
+                    elif event_type == "finish":
+                        finish_reason = str(event.get("reason") or "stop")
+                        yield sse({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": finish_reason}]})
+            if not role_sent:
+                yield sse({**base, "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]})
+            request_status = "success"
+            if input_tokens or output_tokens:
+                yield sse({**base, "choices": [], "usage": {"prompt_tokens": input_tokens, "completion_tokens": output_tokens, "total_tokens": input_tokens + output_tokens}})
+        except asyncio.CancelledError:
+            request_status = "cancelled"
+            raise
+        except ProviderConfigurationError as exc:
+            yield sse({"error": {"message": str(exc), "type": "provider_configuration_error"}})
+        except ProviderRequestError:
+            yield sse({"error": {"message": "AI provider request failed", "type": "provider_error"}})
+        except Exception:
+            logger.exception("Unexpected error while streaming a provider response")
+            yield sse({"error": {"message": "AI provider stream failed", "type": "provider_error"}})
+        finally:
+            try:
+                record_usage(db, api_key_id=api_key_id, project_id=project_id, model=data.model, provider=provider_name, input_tokens=input_tokens, output_tokens=output_tokens, latency_ms=int((perf_counter() - started_at) * 1000), status=request_status)
+                if request_status == "success" and organization is not None:
+                    amount = actual_chat_cost(db, data.model, provider_name, input_tokens, output_tokens)
+                    debit_wallet(db, organization.id, amount, f"usage_{uuid4().hex}", {"model": data.model, "provider": provider_name})
+            except Exception:
+                db.rollback()
+                logger.exception("Failed to persist streamed usage or wallet debit")
+        if request_status != "cancelled":
+            yield "data: [DONE]\n\n"
+
+    return events()
 
 async def create_chat_completion(db: Session, user: User, data: ChatCompletionRequest, api_key_id=None, authenticated_project_id=None) -> dict[str, Any]:
     project_id = data.project_id or authenticated_project_id

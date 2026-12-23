@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from typing import Any
 
 class BaseProvider(ABC):
@@ -6,6 +7,11 @@ class BaseProvider(ABC):
 
     @abstractmethod
     async def chat(self, model: str, messages: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def stream_chat(self, model: str, messages: list[dict[str, Any]], **kwargs: Any) -> AsyncIterator[dict[str, Any]]:
+        """Yield normalized start, text, usage and finish events."""
         raise NotImplementedError
 
     @abstractmethod

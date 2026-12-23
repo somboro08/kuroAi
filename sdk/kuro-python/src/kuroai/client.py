@@ -101,17 +101,27 @@ class KuroAI:
             raise APIConnectionError(str(exc)) from exc
         with response:
             data_lines = []
-            for raw_line in response:
-                line = raw_line.decode("utf-8").rstrip("\r\n")
-                if not line:
-                    if data_lines:
-                        data = "\n".join(data_lines)
-                        data_lines.clear()
-                        if data == "[DONE]":
-                            return
-                        yield _object(json.loads(data))
-                elif line.startswith("data:"):
-                    data_lines.append(line[5:].lstrip())
+            try:
+                for raw_line in response:
+                    line = raw_line.decode("utf-8").rstrip("\r\n")
+                    if not line:
+                        if data_lines:
+                            data = "\n".join(data_lines)
+                            data_lines.clear()
+                            if data == "[DONE]":
+                                return
+                            try:
+                                parsed = json.loads(data)
+                            except ValueError as exc:
+                                raise APIError("Invalid JSON in streaming response") from exc
+                            if isinstance(parsed, dict) and parsed.get("error"):
+                                error = parsed["error"]
+                                raise APIError(error.get("message", "Streaming request failed"), body=parsed)
+                            yield _object(parsed)
+                    elif line.startswith("data:"):
+                        data_lines.append(line[5:].lstrip())
+            except (URLError, TimeoutError, OSError) as exc:
+                raise APIConnectionError(str(exc)) from exc
 
 
 __all__ = ["KuroAI"]

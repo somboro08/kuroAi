@@ -77,16 +77,23 @@ export class KuroAI {
         while (!done) {
           const next = await reader.read();
           done = next.done;
-          buffer += decoder.decode(next.value ?? new Uint8Array(), { stream: !done });
+          buffer = (buffer + decoder.decode(next.value ?? new Uint8Array(), { stream: !done })).replace(/\r\n/g, "\n");
           const events = buffer.split("\n\n");
           buffer = events.pop() ?? "";
           for (const event of events) {
             const data = event.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n");
-            if (!data || data === "[DONE]") continue;
-            yield JSON.parse(data) as ChatCompletionChunk;
+            if (!data) continue;
+            if (data === "[DONE]") return;
+            const parsed = JSON.parse(data) as ChatCompletionChunk & { error?: { message?: string } };
+            if (parsed.error) throw new KuroAIError(parsed.error.message ?? "Streaming request failed", response.status, parsed);
+            yield parsed;
           }
         }
+      } catch (error) {
+        if (error instanceof KuroAIError) throw error;
+        throw new APIConnectionError(error instanceof Error ? error.message : "Streaming connection failed");
       } finally {
+        await reader.cancel().catch(() => undefined);
         reader.releaseLock();
         clearTimeout(timer);
       }

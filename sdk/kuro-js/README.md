@@ -46,7 +46,7 @@ const models = await client.models.list();
 
 Pass `baseURL` to target another KuroAI deployment. Requests use `Authorization: Bearer`. See [`examples/`](examples/) for complete scripts.
 
-Streaming uses Server-Sent Events. The current server adapter emits SSE after the provider has completed its response, so it does not yet provide token-by-token low-latency generation.
+Streaming uses Server-Sent Events and relays provider text deltas as they arrive. Provider credentials must be configured on the KuroAI server.
 
 ## Publish to npm
 
