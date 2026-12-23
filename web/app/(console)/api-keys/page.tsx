@@ -15,10 +15,21 @@ export default function ApiKeysPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [createdKey, setCreatedKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState("");
 
   const create = useMutation({ mutationFn: () => api.createApiKey(projectId, name.trim()), onSuccess: result => { setCreatedKey(result.key || null); setFormOpen(false); setName(""); void queryClient.invalidateQueries({ queryKey: ["api-keys"] }); } });
   const revoke = useMutation({ mutationFn: api.revokeApiKey, onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["api-keys"] }) });
-  async function copyKey() { if (!createdKey) return; await navigator.clipboard.writeText(createdKey); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }
+  async function copyKey() {
+    if (!createdKey) return;
+    setCopyError("");
+    try {
+      await navigator.clipboard.writeText(createdKey);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopyError("La copie automatique a échoué. Sélectionnez et copiez la clé manuellement.");
+    }
+  }
 
   if (keys.isLoading || projects.isLoading) return <><PageHeader eyebrow="Développement" title="Clés API" description="Créez et révoquez les accès de vos projets." /><LoadingSkeleton rows={5} /></>;
   if (keys.error || projects.error) return <ErrorState message="Impossible de charger les clés et les projets." onRetry={() => { void keys.refetch(); void projects.refetch(); }} />;
@@ -26,11 +37,12 @@ export default function ApiKeysPage() {
   return <>
     <PageHeader eyebrow="Développement" title="Clés API" description="Créez et révoquez les accès de vos projets." action={<button disabled={!projects.data?.length} onClick={() => setFormOpen(value => !value)} className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3 text-[13px] font-medium text-white hover:bg-[#e63500] disabled:opacity-50"><Plus size={15} />Nouvelle clé</button>} />
 
-    {createdKey && <div role="status" className="mb-5 rounded-lg border border-[#cce5d6] bg-white p-4">
+    {revoke.error && <p role="alert" className="mb-4 rounded-md border border-[#efc7c2] bg-[#fff5f3] px-3 py-2.5 text-xs text-danger">{revoke.error.message}</p>}
+    {createdKey && <div role="status" aria-live="polite" className="mb-5 rounded-lg border border-[#cce5d6] bg-white p-4">
       <div className="flex items-start gap-3"><Check size={16} className="mt-0.5 text-[#267346]" /><div className="min-w-0 flex-1"><p className="text-sm font-medium">Clé créée</p><p className="mt-1 text-xs leading-5 text-muted">Copiez-la maintenant. Elle ne sera plus affichée après cette étape.</p><div className="mt-3 flex min-w-0 items-center gap-2"><code className="min-w-0 flex-1 overflow-x-auto rounded-md border border-line bg-secondary px-3 py-2 font-mono text-xs text-ink">{createdKey}</code><button onClick={copyKey} aria-label="Copier la clé" className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-line text-muted hover:bg-secondary">{copied ? <Check size={15} /> : <Copy size={15} />}</button></div></div></div>
     </div>}
 
-    {formOpen && <Card className="mb-5 max-w-xl p-5"><h2 className="text-sm font-medium">Créer une clé</h2><form className="mt-4 space-y-4" onSubmit={event => { event.preventDefault(); create.mutate(); }}>
+    {formOpen && <Card className="mb-5 max-w-xl p-5"><h2 className="text-sm font-medium">Créer une clé</h2><form aria-busy={create.isPending} className="mt-4 space-y-4" onSubmit={event => { event.preventDefault(); create.mutate(); }}>
       <label className="block text-xs font-medium">Nom<input required maxLength={150} value={name} onChange={event => setName(event.target.value)} className="mt-1.5 h-10 w-full rounded-md border border-line bg-white px-3 text-sm outline-none focus:border-accent" placeholder="Production backend" /></label>
       <label className="block text-xs font-medium">Projet<select required value={projectId} onChange={event => setProjectId(event.target.value)} className="mt-1.5 h-10 w-full rounded-md border border-line bg-white px-3 text-sm outline-none focus:border-accent"><option value="">Sélectionner un projet</option>{projects.data?.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
       {create.error && <p role="alert" className="text-xs text-danger">{create.error.message}</p>}
