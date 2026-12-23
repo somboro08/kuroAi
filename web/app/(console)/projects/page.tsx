@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderKanban, Plus } from "lucide-react";
 import { api } from "@/lib/api";
@@ -59,6 +60,6 @@ export default function ProjectsPage() {
         <div className="flex min-w-0 items-center gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-secondary text-muted"><FolderKanban size={16} /></span><div className="min-w-0"><p className="truncate text-sm font-medium">{project.name}</p><p className="mt-1 truncate text-xs text-muted">{project.description || "Aucune description"}</p></div></div>
         <div className="flex items-center gap-4 pl-12 text-[11px] text-muted sm:pl-0"><span>{organizations.data?.find(organization => organization.id === project.organization_id)?.name || "Organisation"}</span><time>{formatDate(project.created_at)}</time></div>
       </div>)}</div>
-    </Card> : <Card><EmptyState icon={FolderKanban} title="Aucun projet" detail={organizations.data?.length ? "Créez un projet pour commencer à organiser vos clés et intégrations." : "Créez d’abord une organisation pour y rattacher vos projets."} /></Card>}
+    </Card> : <Card><EmptyState icon={FolderKanban} title="Aucun projet" detail={organizations.data?.length ? "Créez un projet pour commencer à organiser vos clés et intégrations." : "Créez d’abord une organisation pour y rattacher vos projets."} action={!organizations.data?.length ? <Link href="/organizations" className="inline-flex h-9 items-center rounded-md border border-line px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:text-accent">Créer une organisation</Link> : undefined} /></Card>}
   </>;
 }
