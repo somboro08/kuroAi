@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.models.auth import Organization, User
 from app.models.base import Base
 from app.models.wallet import Transaction, Wallet
-from app.services.wallet import handle_mobile_money_webhook, initiate_mobile_money, summarize_wallet
+from app.services.wallet import credit_wallet, handle_mobile_money_webhook, initiate_mobile_money, list_transactions, summarize_wallet
 
 
 def database():
@@ -79,3 +79,35 @@ def test_mobile_money_initiation_rejects_non_positive_amount():
         with pytest.raises(HTTPException) as error:
             initiate_mobile_money(db, organization.id, "mtn", Decimal("0"), "+22900000000")
         assert error.value.status_code == 422
+
+
+def test_credit_is_idempotent_and_rejects_reused_reference_with_different_amount():
+    engine = database()
+    with Session(engine) as db:
+        _, organization = owner_and_organization(db)
+        first = credit_wallet(db, organization.id, Decimal("1200"), "internal_test", "deposit-ref-1")
+        repeated = credit_wallet(db, organization.id, Decimal("1200"), "internal_test", "deposit-ref-1")
+        wallet = db.scalar(select(Wallet).where(Wallet.organization_id == organization.id))
+
+        assert first.id == repeated.id
+        assert wallet.balance_fcfa == Decimal("1200.00")
+        with pytest.raises(HTTPException) as error:
+            credit_wallet(db, organization.id, Decimal("1500"), "internal_test", "deposit-ref-1")
+        assert error.value.status_code == 409
+
+
+def test_transaction_listing_filters_by_type_and_status():
+    engine = database()
+    with Session(engine) as db:
+        _, organization = owner_and_organization(db)
+        pending = initiate_mobile_money(db, organization.id, "mtn", Decimal("2000"), "+22900000000")
+        handle_mobile_money_webhook(db, pending.reference, "success", {})
+        initiate_mobile_money(db, organization.id, "moov", Decimal("1000"), "+22900000000")
+
+        deposits, deposit_count = list_transactions(db, organization.id, 1, 20, "deposit", None)
+        pending_items, pending_count = list_transactions(db, organization.id, 1, 20, None, "pending")
+
+        assert deposit_count == 2
+        assert len(deposits) == 2
+        assert pending_count == 1
+        assert pending_items[0].status == "pending"
