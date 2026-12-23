@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
-import { Card, EmptyState, ErrorState, formatDate, Loading, PageHeader, StatusBadge } from "@/components/ui";
+import { Card, EmptyState, ErrorState, formatDate, LoadingSkeleton, PageHeader, StatusBadge } from "@/components/ui";
 
 export default function ApiKeysPage() {
   const queryClient = useQueryClient();
@@ -20,7 +20,7 @@ export default function ApiKeysPage() {
   const revoke = useMutation({ mutationFn: api.revokeApiKey, onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["api-keys"] }) });
   async function copyKey() { if (!createdKey) return; await navigator.clipboard.writeText(createdKey); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }
 
-  if (keys.isLoading || projects.isLoading) return <><PageHeader eyebrow="Développement" title="Clés API" description="Créez et révoquez les accès de vos projets." /><Loading /></>;
+  if (keys.isLoading || projects.isLoading) return <><PageHeader eyebrow="Développement" title="Clés API" description="Créez et révoquez les accès de vos projets." /><LoadingSkeleton rows={5} /></>;
   if (keys.error || projects.error) return <ErrorState message="Impossible de charger les clés et les projets." />;
 
   return <>
