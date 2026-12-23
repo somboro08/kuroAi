@@ -2,12 +2,12 @@ import { LoaderCircle } from "lucide-react";
 
 export function PageHeader({ eyebrow, title, description, action }: { eyebrow?: string; title: string; description?: string; action?: React.ReactNode }) {
   return <div className="mb-8 flex flex-col justify-between gap-4 border-b border-line pb-6 sm:flex-row sm:items-end">
-    <div>
+    <div className="min-w-0">
       {eyebrow && <p className="mb-2 text-xs font-medium text-muted">{eyebrow}</p>}
-      <h1 className="text-[32px] font-normal leading-tight text-ink">{title}</h1>
+      <h1 className="text-[28px] font-normal leading-tight tracking-[-0.025em] text-ink sm:text-[32px]">{title}</h1>
       {description && <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">{description}</p>}
     </div>
-    {action}
+    {action && <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>}
   </div>;
 }
 
@@ -15,14 +15,30 @@ export function Card({ children, className = "" }: { children: React.ReactNode; 
   return <section className={`rounded-lg border border-line bg-white shadow-soft ${className}`}>{children}</section>;
 }
 
+export function Skeleton({ className = "" }: { className?: string }) {
+  return <div aria-hidden="true" className={`skeleton ${className}`} />;
+}
+
+export function LoadingSkeleton({ rows = 3 }: { rows?: number }) {
+  return <div role="status" aria-label="Chargement du contenu" className="space-y-4 py-2">
+    {Array.from({ length: rows }, (_, index) => <div key={index} className="flex items-center gap-3">
+      <Skeleton className="h-9 w-9 shrink-0 rounded-md" />
+      <div className="min-w-0 flex-1 space-y-2">
+        <Skeleton className="h-3 w-1/3" />
+        <Skeleton className="h-2.5 w-2/3" />
+      </div>
+    </div>)}
+  </div>;
+}
+
 export function Loading({ label = "Chargement" }: { label?: string }) {
-  return <div className="flex items-center gap-2 py-12 text-sm text-muted"><LoaderCircle size={16} className="animate-spin text-cyan" />{label}</div>;
+  return <div role="status" aria-live="polite" className="flex items-center gap-2 py-12 text-sm text-muted"><LoaderCircle size={16} className="animate-spin text-accent" />{label}</div>;
 }
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#efc7c2] bg-white px-4 py-3 text-sm text-danger">
     <span>{message}</span>
-    {onRetry && <button onClick={onRetry} className="rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-secondary">Réessayer</button>}
+    {onRetry && <button type="button" onClick={onRetry} className="rounded-md border border-line px-3 py-1.5 text-xs font-medium text-ink hover:bg-secondary">Réessayer</button>}
   </div>;
 }
 
