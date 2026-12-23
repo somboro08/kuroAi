@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderKanban, Plus } from "lucide-react";
 import { api } from "@/lib/api";
-import { Card, EmptyState, ErrorState, formatDate, Loading, PageHeader } from "@/components/ui";
+import { Card, EmptyState, ErrorState, formatDate, LoadingSkeleton, PageHeader } from "@/components/ui";
 
 export default function ProjectsPage() {
   const queryClient = useQueryClient();
@@ -34,7 +34,7 @@ export default function ProjectsPage() {
     create.mutate();
   }
 
-  if (projects.isLoading || organizations.isLoading) return <><PageHeader eyebrow="Développement" title="Projets" description="Séparez les environnements et les accès de votre équipe." /><Loading /></>;
+  if (projects.isLoading || organizations.isLoading) return <><PageHeader eyebrow="Développement" title="Projets" description="Séparez les environnements et les accès de votre équipe." /><LoadingSkeleton rows={5} /></>;
   if (projects.error || organizations.error) return <ErrorState message="Impossible de charger les projets ou les organisations." />;
 
   return <>
