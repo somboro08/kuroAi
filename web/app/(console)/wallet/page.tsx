@@ -35,7 +35,7 @@ export default function WalletPage() {
   }, [organizations.data?.length, queryClient, wallet.data]);
 
   function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setMessage(""); topUp.mutate(); }
-  if (wallet.isLoading || organizations.isLoading) return <><PageHeader eyebrow="Facturation" title="Portefeuille" description="Solde prépayé de l’organisation en FCFA." /><LoadingSkeleton rows={5} variant="metrics" /></>;
+  if (wallet.isLoading || organizations.isLoading) return <><PageHeader eyebrow="Facturation" title="Portefeuille" description="Solde prépayé de l’organisation en FCFA." /><LoadingSkeleton rows={2} variant="wallet" /></>;
   if (wallet.error || organizations.error) return <ErrorState message="Impossible de charger le portefeuille." onRetry={() => { void wallet.refetch(); void organizations.refetch(); }} />;
   const organization = organizations.data?.find(item => item.id === wallet.data?.organization_id);
 
