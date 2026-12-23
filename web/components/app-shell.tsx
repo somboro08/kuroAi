@@ -94,7 +94,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="text-[13px] text-muted"><span className="hidden sm:inline">Console</span><span className="hidden px-2 text-line sm:inline">/</span><span className="text-ink">{pageNames[pathname.split("/")[1]] || "KuroAI"}</span></div>
         <div className="ml-auto flex items-center gap-2 text-[11px] text-muted" role="status" aria-live="polite">
           <span className={`h-1.5 w-1.5 rounded-full ${["ok", "ready", "healthy"].includes(health.data?.status || "") ? "bg-[#3b8f5a]" : health.isError ? "bg-danger" : "bg-[#c8a34a]"}`} />
-          <span className="hidden sm:inline">{health.data?.status === "ok" ? "API connectée" : health.isError ? "API indisponible" : "Vérification de l’API"}</span>
+          <span className="hidden sm:inline">{["ok", "ready", "healthy"].includes(health.data?.status || "") ? "API connectée" : health.isError ? "API indisponible" : "Vérification de l’API"}</span>
         </div>
       </header>
       <div className="page-enter mx-auto max-w-[1320px] px-4 py-6 sm:px-6 sm:py-8 lg:px-9">{children}</div>
