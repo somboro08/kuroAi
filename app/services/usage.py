@@ -44,17 +44,36 @@ def list_usage(db: Session, user: User, page: int, page_size: int, project_id: U
     return UsagePageResponse(items=items, page=page, page_size=page_size, total=total, pages=ceil(total / page_size) if total else 0)
 
 
-def _breakdown(logs: list[UsageLog]) -> UsageBreakdown:
-    count = len(logs)
-    return UsageBreakdown(request_count=count, total_tokens=sum(log.total_tokens for log in logs), provider_cost=sum((log.provider_cost for log in logs), Decimal("0")), customer_price=sum((log.customer_price for log in logs), Decimal("0")), average_latency_ms=(sum(log.latency_ms for log in logs) / count if count else 0))
+def _breakdown_from_row(row) -> UsageBreakdown:
+    return UsageBreakdown(
+        request_count=row.request_count or 0,
+        total_tokens=row.total_tokens or 0,
+        provider_cost=row.provider_cost or Decimal("0"),
+        customer_price=row.customer_price or Decimal("0"),
+        average_latency_ms=float(row.average_latency_ms or 0),
+    )
 
 
 def summarize_usage(db: Session, user: User, project_id: UUID | None = None) -> UsageSummaryResponse:
     query = _owned_usage_query(user)
     if project_id is not None:
         query = query.where(UsageLog.project_id == project_id)
-    logs = list(db.scalars(query).all())
-    summary = _breakdown(logs)
-    by_model = {model: _breakdown([log for log in logs if log.model == model]) for model in {log.model for log in logs}}
-    by_provider = {provider: _breakdown([log for log in logs if log.provider == provider]) for provider in {log.provider for log in logs}}
-    return UsageSummaryResponse(**summary.model_dump(), by_model=by_model, by_provider=by_provider)
+    usage = query.subquery()
+    metrics = (
+        func.count().label("request_count"),
+        func.coalesce(func.sum(usage.c.total_tokens), 0).label("total_tokens"),
+        func.coalesce(func.sum(usage.c.provider_cost), 0).label("provider_cost"),
+        func.coalesce(func.sum(usage.c.customer_price), 0).label("customer_price"),
+        func.coalesce(func.avg(usage.c.latency_ms), 0).label("average_latency_ms"),
+    )
+    totals = _breakdown_from_row(db.execute(select(*metrics).select_from(usage)).one())
+
+    model_rows = db.execute(
+        select(usage.c.model, *metrics).select_from(usage).group_by(usage.c.model)
+    )
+    provider_rows = db.execute(
+        select(usage.c.provider, *metrics).select_from(usage).group_by(usage.c.provider)
+    )
+    by_model = {row.model: _breakdown_from_row(row) for row in model_rows}
+    by_provider = {row.provider: _breakdown_from_row(row) for row in provider_rows}
+    return UsageSummaryResponse(**totals.model_dump(), by_model=by_model, by_provider=by_provider)
