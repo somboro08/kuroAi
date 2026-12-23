@@ -4,7 +4,7 @@ import { FormEvent, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Check, Plus, WalletCards } from "lucide-react";
 import { api } from "@/lib/api";
-import { Card, ErrorState, formatDate, Loading, PageHeader } from "@/components/ui";
+import { Card, ErrorState, formatDate, LoadingSkeleton, PageHeader } from "@/components/ui";
 
 export default function OrganizationsPage() {
   const queryClient = useQueryClient();
@@ -27,7 +27,7 @@ export default function OrganizationsPage() {
   }
 
   if (organizations.isLoading) {
-    return <><PageHeader eyebrow="Workspace" title="Organisations" description="Gérez vos espaces de travail KuroAI." /><Loading /></>;
+    return <><PageHeader eyebrow="Workspace" title="Organisations" description="Gérez vos espaces de travail KuroAI." /><LoadingSkeleton rows={5} /></>;
   }
   if (organizations.error) return <ErrorState message="Impossible de charger les organisations." />;
 
