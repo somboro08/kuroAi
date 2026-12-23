@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     customer_price_multiplier: float = 1.2
     frontend_url: str = "http://localhost:3000"
+    mobile_money_webhook_secret: SecretStr | None = None
 
 @lru_cache
 def get_settings() -> Settings:
