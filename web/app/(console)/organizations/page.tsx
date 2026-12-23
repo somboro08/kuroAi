@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, Check, Plus, WalletCards } from "lucide-react";
+import { Building2, Check, Pencil, Plus, WalletCards } from "lucide-react";
 import { api } from "@/lib/api";
 import { Card, ErrorState, formatDate, LoadingSkeleton, PageHeader } from "@/components/ui";
 
@@ -11,6 +11,8 @@ export default function OrganizationsPage() {
   const organizations = useQuery({ queryKey: ["organizations"], queryFn: api.organizations });
   const [name, setName] = useState("");
   const [createdName, setCreatedName] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
   const create = useMutation({
     mutationFn: () => api.createOrganization(name.trim()),
     onSuccess: organization => {
@@ -19,6 +21,8 @@ export default function OrganizationsPage() {
       queryClient.invalidateQueries({ queryKey: ["organizations"] });
     },
   });
+
+  const update = useMutation({ mutationFn: (input: { id: string; name: string }) => api.updateOrganization(input.id, input.name.trim()), onSuccess: () => { setEditingId(null); queryClient.invalidateQueries({ queryKey: ["organizations"] }); } });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -63,11 +67,13 @@ export default function OrganizationsPage() {
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-line bg-secondary text-muted"><Building2 size={16} /></span>
               <div className="min-w-0"><p className="truncate text-sm font-medium text-ink">{organization.name}</p><p className="mt-1 font-mono text-[10px] text-muted">{organization.id}</p></div>
             </div>
-            <div className="flex shrink-0 items-center gap-4 sm:text-right">
+            <div className="flex shrink-0 items-center gap-3 sm:text-right">
               <span className="flex items-center gap-1.5 text-xs text-accent"><WalletCards size={14} />Wallet FCFA actif</span>
               <time className="text-[11px] text-muted">{formatDate(organization.created_at)}</time>
+              <button type="button" onClick={() => { setEditingId(organization.id); setEditName(organization.name); update.reset(); }} className="inline-flex h-8 items-center gap-1 rounded-md border border-line px-2 text-xs text-muted hover:text-ink"><Pencil size={12} />Modifier</button>
             </div>
-          </div>)}
+          </div>
+          {editingId === organization.id && <form onSubmit={event => { event.preventDefault(); update.mutate({ id: organization.id, name: editName }); }} className="flex flex-col gap-3 border-t border-line bg-secondary/20 px-5 py-4 sm:flex-row sm:items-end"><label className="flex-1 text-xs text-muted">Nom de l’organisation<input required maxLength={150} value={editName} onChange={event => setEditName(event.target.value)} className="mt-1.5 h-9 w-full rounded-md border border-line bg-white px-3 text-sm text-ink outline-none focus:border-accent" /></label>{update.error && <p role="alert" className="text-xs text-danger">{update.error.message}</p>}<div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingId(null)} className="h-9 rounded-md border border-line px-3 text-xs text-muted">Annuler</button><button disabled={!editName.trim() || update.isPending} className="h-9 rounded-md bg-accent px-3 text-xs font-medium text-white disabled:opacity-50">{update.isPending ? "Enregistrement..." : "Enregistrer"}</button></div></form>}
           {!organizations.data?.length && <div className="grid place-items-center px-5 py-14 text-sm text-muted">Aucune organisation pour le moment.</div>}
         </div>
       </Card>
