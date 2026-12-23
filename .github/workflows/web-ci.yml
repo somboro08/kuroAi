@@ -6,10 +6,13 @@ on:
       - "web/**"
       - ".github/workflows/web-ci.yml"
   push:
-    branches: [main]
+    branches:
+      - main
+      - "feat/**"
     paths:
       - "web/**"
       - ".github/workflows/web-ci.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,6 +25,7 @@ jobs:
   quality:
     name: Typecheck, lint and build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: web
