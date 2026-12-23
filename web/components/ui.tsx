@@ -55,11 +55,12 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   </div>;
 }
 
-export function EmptyState({ title, detail, icon: Icon }: { title: string; detail?: string; icon?: React.ComponentType<{ size?: number; className?: string }> }) {
+export function EmptyState({ title, detail, icon: Icon, action }: { title: string; detail?: string; icon?: React.ComponentType<{ size?: number; className?: string }>; action?: React.ReactNode }) {
   return <div className="grid place-items-center px-5 py-12 text-center">
     {Icon && <span className="mb-3 grid h-9 w-9 place-items-center rounded-md bg-secondary text-muted"><Icon size={17} /></span>}
     <p className="text-sm font-medium text-ink">{title}</p>
     {detail && <p className="mt-1 max-w-md text-xs leading-5 text-muted">{detail}</p>}
+    {action && <div className="mt-4">{action}</div>}
   </div>;
 }
 
