@@ -33,6 +33,7 @@ export default function ProjectsPage() {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setCreatedProjectName("");
     create.mutate();
   }
 
