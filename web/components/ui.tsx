@@ -19,18 +19,26 @@ export function Skeleton({ className = "" }: { className?: string }) {
   return <div aria-hidden="true" className={`skeleton ${className}`} />;
 }
 
-export function LoadingSkeleton({ rows = 3 }: { rows?: number }) {
-  return <div role="status" aria-label="Chargement du contenu" className="space-y-4 py-2">
-    {Array.from({ length: rows }, (_, index) => <div key={index} className="flex items-center gap-3">
+export function LoadingSkeleton({ rows = 3, variant = "list" }: { rows?: number; variant?: "list" | "table" | "metrics" }) {
+  if (variant === "metrics") return <div role="status" aria-label="Chargement du contenu" className="space-y-5 py-2">
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{Array.from({ length: 4 }, (_, index) => <div key={index} className="rounded-lg border border-line bg-white p-4"><Skeleton className="h-3 w-24" /><Skeleton className="mt-4 h-7 w-32" /><Skeleton className="mt-3 h-2.5 w-20" /></div>)}</div>
+    <div className="rounded-lg border border-line bg-white p-4"><Skeleton className="h-4 w-40" /><Skeleton className="mt-5 h-52 w-full" /></div>
+    <div className="rounded-lg border border-line bg-white p-4"><Skeleton className="h-4 w-36" />{Array.from({ length: 3 }, (_, index) => <div key={index} className="mt-4 flex gap-3"><Skeleton className="h-8 w-8" /><Skeleton className="h-3 flex-1 self-center" /><Skeleton className="h-3 w-16 self-center" /></div>)}</div>
+  </div>;
+
+  if (variant === "table") return <div role="status" aria-label="Chargement du tableau" className="overflow-hidden rounded-lg border border-line bg-white">
+    <div className="flex gap-5 border-b border-line bg-secondary/60 px-4 py-3">{Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-3 flex-1" />)}</div>
+    {Array.from({ length: rows }, (_, index) => <div key={index} className="flex items-center gap-5 border-b border-line px-4 py-4 last:border-0">{Array.from({ length: 5 }, (_, cell) => <Skeleton key={cell} className={`h-3 ${cell === 0 ? "w-28" : "flex-1"}`} />)}</div>)}
+  </div>;
+
+  return <div role="status" aria-label="Chargement de la liste" className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-white">
+    {Array.from({ length: rows }, (_, index) => <div key={index} className="flex items-center gap-3 px-4 py-4">
       <Skeleton className="h-9 w-9 shrink-0 rounded-md" />
-      <div className="min-w-0 flex-1 space-y-2">
-        <Skeleton className="h-3 w-1/3" />
-        <Skeleton className="h-2.5 w-2/3" />
-      </div>
+      <div className="min-w-0 flex-1 space-y-2"><Skeleton className="h-3 w-1/3" /><Skeleton className="h-2.5 w-2/3" /></div>
+      <Skeleton className="hidden h-3 w-20 sm:block" />
     </div>)}
   </div>;
 }
-
 export function Loading({ label = "Chargement" }: { label?: string }) {
   return <div role="status" aria-live="polite" className="flex items-center gap-2 py-12 text-sm text-muted"><LoaderCircle size={16} className="animate-spin text-accent" />{label}</div>;
 }
