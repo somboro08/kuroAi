@@ -14,7 +14,7 @@ export default function DashboardPage() {
   const organizations = useQuery({ queryKey: ["organizations"], queryFn: api.organizations });
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const loading = wallet.isLoading || summary.isLoading || usage.isLoading || organizations.isLoading || projects.isLoading;
-  if (loading) return <><PageHeader eyebrow="Espace de travail" title="Accueil" description="Vue synthétique de votre activité KuroAI." /><LoadingSkeleton rows={5} /></>;
+  if (loading) return <><PageHeader eyebrow="Espace de travail" title="Accueil" description="Vue synthétique de votre activité KuroAI." /><LoadingSkeleton rows={5} variant="metrics" /></>;
   if (wallet.error || summary.error || usage.error || organizations.error || projects.error) return <ErrorState message="Certaines données du dashboard n’ont pas pu être chargées." onRetry={() => { void wallet.refetch(); void summary.refetch(); void usage.refetch(); void organizations.refetch(); void projects.refetch(); }} />;
 
   const walletOrganization = organizations.data?.find(item => item.id === wallet.data?.organization_id);
