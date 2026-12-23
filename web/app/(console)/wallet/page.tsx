@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownToLine, CreditCard, Plus, WalletCards } from "lucide-react";
 import { api } from "@/lib/api";
-import { Card, ErrorState, formatFcfa, Loading, PageHeader } from "@/components/ui";
+import { Card, ErrorState, formatFcfa, LoadingSkeleton, PageHeader } from "@/components/ui";
 
 export default function WalletPage() {
   const queryClient = useQueryClient();
@@ -35,7 +35,7 @@ export default function WalletPage() {
   }, [organizations.data?.length, queryClient, wallet.data]);
 
   function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setMessage(""); topUp.mutate(); }
-  if (wallet.isLoading || organizations.isLoading) return <><PageHeader eyebrow="Facturation" title="Portefeuille" description="Solde prépayé de l’organisation en FCFA." /><Loading /></>;
+  if (wallet.isLoading || organizations.isLoading) return <><PageHeader eyebrow="Facturation" title="Portefeuille" description="Solde prépayé de l’organisation en FCFA." /><LoadingSkeleton rows={5} /></>;
   if (wallet.error || organizations.error) return <ErrorState message="Impossible de charger le portefeuille." onRetry={() => { void wallet.refetch(); void organizations.refetch(); }} />;
   const organization = organizations.data?.find(item => item.id === wallet.data?.organization_id);
 
