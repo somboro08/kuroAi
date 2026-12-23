@@ -11,7 +11,10 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     op.execute(sa.text("INSERT INTO ai_models (slug, display_name, provider, context_window, input_price, output_price, active) VALUES ('text-embedding-3-small', 'Text Embedding 3 Small', 'openai', 8191, 0, 0, true) ON CONFLICT (slug) DO NOTHING"))
-    op.execute(sa.text("INSERT INTO pricing_rules (id, model_slug, provider, input_fcfa_per_million, output_fcfa_per_million, active) VALUES (:id, 'text-embedding-3-small', 'openai', 0, 0, true) ON CONFLICT (model_slug, provider) DO NOTHING"), {"id": "fe716a5b-0e92-4d77-90f9-e2ac960b5af5"})
+    op.get_bind().execute(
+        sa.text("INSERT INTO pricing_rules (id, model_slug, provider, input_fcfa_per_million, output_fcfa_per_million, active) VALUES (:id, 'text-embedding-3-small', 'openai', 0, 0, true) ON CONFLICT (model_slug, provider) DO NOTHING"),
+        {"id": "fe716a5b-0e92-4d77-90f9-e2ac960b5af5"},
+    )
 
 def downgrade() -> None:
     op.execute(sa.text("DELETE FROM pricing_rules WHERE model_slug = 'text-embedding-3-small' AND provider = 'openai'"))

@@ -5,6 +5,20 @@ from app.models.auth import Organization, User
 from app.models.wallet import Wallet
 from app.schemas.organization import OrganizationCreate
 
+def ensure_default_organization(db: Session, user: User) -> Organization:
+    db.scalar(select(User).where(User.id == user.id).with_for_update())
+    organization = db.scalar(select(Organization).where(Organization.owner_id == user.id).order_by(Organization.created_at.asc()))
+    if organization is None:
+        organization = Organization(name=f"{user.fullname[:140]} Workspace", owner_id=user.id)
+        db.add(organization)
+        db.flush()
+    wallet = db.scalar(select(Wallet).where(Wallet.organization_id == organization.id))
+    if wallet is None:
+        db.add(Wallet(organization_id=organization.id))
+    db.commit()
+    db.refresh(organization)
+    return organization
+
 def create_organization(db: Session, user: User, data: OrganizationCreate) -> Organization:
     organization = Organization(name=data.name, owner_id=user.id)
     db.add(organization)

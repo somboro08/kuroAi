@@ -34,8 +34,11 @@ def _owned_usage_query(user: User):
     return select(UsageLog).join(Project, UsageLog.project_id == Project.id).join(Organization, Project.organization_id == Organization.id).where(Organization.owner_id == user.id)
 
 
-def list_usage(db: Session, user: User, page: int, page_size: int) -> UsagePageResponse:
-    query = _owned_usage_query(user).order_by(UsageLog.created_at.desc())
+def list_usage(db: Session, user: User, page: int, page_size: int, project_id: UUID | None = None) -> UsagePageResponse:
+    query = _owned_usage_query(user)
+    if project_id is not None:
+        query = query.where(UsageLog.project_id == project_id)
+    query = query.order_by(UsageLog.created_at.desc())
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     items = list(db.scalars(query.offset((page - 1) * page_size).limit(page_size)).all())
     return UsagePageResponse(items=items, page=page, page_size=page_size, total=total, pages=ceil(total / page_size) if total else 0)

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.auth import User
 from app.schemas.auth import RegisterRequest
+from app.services.organizations import ensure_default_organization
 
 def register_user(db: Session, data: RegisterRequest) -> User:
     if db.scalar(select(User).where(User.email == data.email.lower())):
@@ -13,6 +14,7 @@ def register_user(db: Session, data: RegisterRequest) -> User:
     db.add(user)
     db.commit()
     db.refresh(user)
+    ensure_default_organization(db, user)
     return user
 
 def authenticate_user(db: Session, email: str, password: str) -> str:

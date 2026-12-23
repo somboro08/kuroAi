@@ -2,38 +2,93 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, BookOpen, Boxes, CreditCard, KeyRound, LayoutDashboard, LogOut, Menu, Receipt, X, Zap } from "lucide-react";
+import { Activity, BarChart3, BookOpen, Boxes, Building2, CreditCard, KeyRound, LayoutDashboard, LogOut, Menu, Receipt, X, Zap, FolderKanban } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
 
-const primary = [
-  { href: "/dashboard", label: "Vue d’ensemble", icon: LayoutDashboard },
-  { href: "/usage", label: "Usage analytics", icon: BarChart3 },
-  { href: "/models", label: "Modèles", icon: Boxes },
+const groups = [
+  { label: "Vue générale", items: [
+    { href: "/dashboard", label: "Accueil", icon: LayoutDashboard },
+    { href: "/projects", label: "Projets", icon: FolderKanban },
+    { href: "/usage", label: "Consommation", icon: BarChart3 },
+    { href: "/models", label: "Modèles", icon: Boxes },
+  ] },
+  { label: "Gestion", items: [
+    { href: "/organizations", label: "Organisations", icon: Building2 },
+    { href: "/wallet", label: "Portefeuille", icon: CreditCard },
+    { href: "/transactions", label: "Transactions", icon: Receipt },
+    { href: "/api-keys", label: "Clés API", icon: KeyRound },
+  ] },
 ];
-const finance = [
-  { href: "/wallet", label: "Wallet", icon: CreditCard },
-  { href: "/transactions", label: "Transactions", icon: Receipt },
-  { href: "/api-keys", label: "Clés API", icon: KeyRound },
-];
+
+const pageNames: Record<string, string> = {
+  dashboard: "Accueil", projects: "Projets", usage: "Consommation", models: "Modèles",
+  organizations: "Organisations", wallet: "Portefeuille", transactions: "Transactions", "api-keys": "Clés API", documentation: "Documentation",
+};
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  useEffect(() => { if (!localStorage.getItem("kuroai_token")) router.replace("/login"); }, [router]);
-  function logout() { localStorage.removeItem("kuroai_token"); router.push("/login"); }
-  const links = (items: typeof primary) => items.map(({ href, label, icon: Icon }) => {
-    const active = pathname === href || pathname.startsWith(`${href}/`);
-    return <Link key={href} href={href} onClick={() => setOpen(false)} className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition ${active ? "bg-cyan/10 text-cyan" : "text-muted hover:bg-white/[.04] hover:text-white"}`}><Icon size={17} strokeWidth={1.8} />{label}</Link>;
-  });
-  return <div className="min-h-screen bg-ink">
-    <aside className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-[#0c111a] px-4 py-5 transition-transform lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
-      <div className="flex items-center justify-between px-2"><Link href="/dashboard" className="flex items-center gap-2.5 font-semibold tracking-tight"><span className="grid h-8 w-8 place-items-center rounded-md bg-cyan text-ink"><Zap size={17} fill="currentColor" /></span><span className="text-lg">Kuro<span className="text-cyan">AI</span></span></Link><button className="text-muted lg:hidden" onClick={() => setOpen(false)} aria-label="Fermer le menu"><X size={19} /></button></div>
-      <div className="mt-10"><p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[.18em] text-muted/70">Workspace</p><nav className="space-y-1">{links(primary)}</nav></div>
-      <div className="mt-8"><p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[.18em] text-muted/70">Gestion</p><nav className="space-y-1">{links(finance)}</nav></div>
-      <div className="mt-auto space-y-1"><Link href="/documentation" className="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm text-muted hover:bg-white/[.04] hover:text-white"><BookOpen size={17} />Documentation</Link><button onClick={logout} className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm text-muted hover:bg-white/[.04] hover:text-danger"><LogOut size={17} />Déconnexion</button><div className="mt-4 flex items-center gap-3 border-t border-line px-3 pt-4"><div className="grid h-8 w-8 place-items-center rounded-full bg-[#253142] text-xs font-semibold text-cyan">KA</div><div className="min-w-0"><p className="truncate text-xs font-medium">KuroAI Admin</p><p className="truncate text-[11px] text-muted">Workspace principal</p></div></div></div>
+  const me = useQuery({ queryKey: ["me"], queryFn: api.me, retry: false });
+  const health = useQuery({ queryKey: ["api-health"], queryFn: api.health, staleTime: 15_000, retry: false, refetchInterval: 30_000 });
+
+  useEffect(() => {
+    if (!localStorage.getItem("kuroai_token")) router.replace("/login");
+  }, [router]);
+
+  function logout() {
+    localStorage.removeItem("kuroai_token");
+    queryClient.clear();
+    router.push("/login");
+  }
+
+  return <div className="min-h-screen bg-canvas">
+    <aside className={`fixed inset-y-0 left-0 z-40 flex w-[232px] flex-col border-r border-line bg-white px-3 py-4 transition-transform duration-[180ms] ease-out lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
+      <div className="flex h-10 items-center justify-between px-2">
+        <Link href="/dashboard" onClick={() => setOpen(false)} className="flex items-center gap-2.5 text-[15px] font-medium text-ink">
+          <span className="grid h-7 w-7 place-items-center rounded-md bg-cyan text-white"><Zap size={14} fill="currentColor" /></span>KuroAI
+        </Link>
+        <button className="grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-secondary lg:hidden" onClick={() => setOpen(false)} aria-label="Fermer le menu"><X size={17} /></button>
+      </div>
+
+      <div className="mt-8 space-y-6">
+        {groups.map(group => <div key={group.label}>
+          <p className="px-2 pb-2 text-[11px] font-medium text-muted">{group.label}</p>
+          <nav aria-label={group.label} className="space-y-0.5">
+            {group.items.map(({ href, label, icon: Icon }) => {
+              const active = pathname === href || pathname.startsWith(`${href}/`);
+              return <Link key={href} href={href} aria-current={active ? "page" : undefined} onClick={() => setOpen(false)} className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] ${active ? "bg-[#fff0eb] font-medium text-cyan" : "text-muted hover:bg-secondary hover:text-ink"}`}>
+                <Icon size={16} strokeWidth={1.8} />{label}
+              </Link>;
+            })}
+          </nav>
+        </div>)}
+      </div>
+
+      <div className="mt-auto space-y-1 border-t border-line pt-3">
+        <Link href="/documentation" onClick={() => setOpen(false)} className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] ${pathname === "/documentation" ? "bg-secondary text-ink" : "text-muted hover:bg-secondary hover:text-ink"}`}><BookOpen size={16} />Documentation</Link>
+        <button onClick={logout} className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-muted hover:bg-secondary hover:text-danger"><LogOut size={16} />Déconnexion</button>
+        <div className="mt-3 flex items-center gap-2.5 border-t border-line px-2 pt-3">
+          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-medium text-ink">{me.data?.fullname.split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "KA"}</div>
+          <div className="min-w-0"><p className="truncate text-xs font-medium text-ink">{me.data?.fullname || "Votre compte"}</p><p className="truncate text-[11px] text-muted">{me.data?.email || "KuroAI"}</p></div>
+        </div>
+      </div>
     </aside>
-    {open && <button aria-label="Fermer le menu" className="fixed inset-0 z-30 bg-black/60 lg:hidden" onClick={() => setOpen(false)} />}
-    <main className="min-h-screen lg:pl-64"><header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-line/80 bg-ink/90 px-5 backdrop-blur lg:px-9"><button onClick={() => setOpen(true)} className="text-muted lg:hidden" aria-label="Ouvrir le menu"><Menu size={21} /></button><div className="hidden text-sm text-muted lg:block">Console <span className="px-2 text-line">/</span><span className="text-white">{pathname === "/dashboard" ? "Vue d’ensemble" : pathname.replace("/", "").replaceAll("-", " ")}</span></div><div className="ml-auto flex items-center gap-4"><span className="hidden items-center gap-2 text-xs text-muted sm:flex"><span className="h-2 w-2 rounded-full bg-cyan shadow-[0_0_8px_#53d6c7]" />API opérationnelle</span><div className="h-7 w-px bg-line" /><button onClick={logout} className="grid h-8 w-8 place-items-center rounded-full bg-[#253142] text-xs font-semibold text-cyan" aria-label="Se déconnecter">KA</button></div></header><div className="mx-auto max-w-[1480px] px-5 py-7 lg:px-9">{children}</div></main>
+
+    {open && <button aria-label="Fermer le menu" className="fixed inset-0 z-30 bg-[#353535]/20 lg:hidden" onClick={() => setOpen(false)} />}
+    <main className="min-h-screen lg:pl-[232px]">
+      <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur-sm sm:px-6 lg:px-8">
+        <button onClick={() => setOpen(true)} className="grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-secondary lg:hidden" aria-label="Ouvrir le menu"><Menu size={18} /></button>
+        <div className="text-[13px] text-muted"><span className="hidden sm:inline">Console</span><span className="hidden px-2 text-line sm:inline">/</span><span className="text-ink">{pageNames[pathname.split("/")[1]] || "KuroAI"}</span></div>
+        <div className="ml-auto flex items-center gap-2 text-[11px] text-muted" role="status" aria-live="polite">
+          <span className={`h-1.5 w-1.5 rounded-full ${health.data?.status === "ok" ? "bg-[#3b8f5a]" : health.isError ? "bg-danger" : "bg-[#c8a34a]"}`} />
+          <span className="hidden sm:inline">{health.data?.status === "ok" ? "API connectée" : health.isError ? "API indisponible" : "Vérification de l’API"}</span>
+        </div>
+      </header>
+      <div className="mx-auto max-w-[1320px] px-4 py-6 sm:px-6 sm:py-8 lg:px-9">{children}</div>
+    </main>
   </div>;
 }

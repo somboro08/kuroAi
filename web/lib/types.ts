@@ -7,4 +7,7 @@ export type Transaction = { id: string; wallet_id: string; type: string; provide
 export type TransactionPage = { items: Transaction[]; page: number; page_size: number; total: number; pages: number };
 export type ApiKey = { id: string; project_id: string; name: string; key_prefix: string; last_used_at: string | null; is_active: boolean; created_at: string; key?: string };
 export type AIModel = { slug: string; display_name: string; provider: string; context_window: number; input_price: string | number; output_price: string | number; active: boolean };
+export type ModelListItem = { id: string; display_name: string; owned_by: string; context_window: number; input_price: string | number; output_price: string | number };
 export type Project = { id: string; organization_id: string; name: string; description: string | null; created_at: string };
+export type Organization = { id: string; name: string; owner_id: string; created_at: string };
+export type User = { id: string; fullname: string; email: string; is_active: boolean; created_at: string };

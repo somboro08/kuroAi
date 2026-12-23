@@ -9,13 +9,18 @@ from sqlalchemy.orm import Session
 from app.models.ai_model import AIModel
 from app.models.auth import Organization, Project, User
 from app.models.wallet import PricingRule, Transaction, Wallet
+from app.services.organizations import ensure_default_organization
 
 
-def resolve_organization(db: Session, user: User, project_id: UUID | None = None) -> Organization:
+def resolve_organization(db: Session, user: User, project_id: UUID | None = None, organization_id: UUID | None = None) -> Organization:
     query = select(Organization).where(Organization.owner_id == user.id)
     if project_id is not None:
         query = query.join(Project, Project.organization_id == Organization.id).where(Project.id == project_id)
+    if organization_id is not None:
+        query = query.where(Organization.id == organization_id)
     organization = db.scalar(query.order_by(Organization.created_at.asc()))
+    if organization is None and project_id is None and organization_id is None:
+        organization = ensure_default_organization(db, user)
     if organization is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
     return organization

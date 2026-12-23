@@ -13,6 +13,9 @@ htmlcov/
 *.log
 web/node_modules/
 web/.next/
+web/.next-validation/
+web/.next-live/
+web/*.tsbuildinfo
 web/bun.lockb
 sdk/kuro-js/node_modules/
 sdk/kuro-js/dist/

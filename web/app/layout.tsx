@@ -3,10 +3,10 @@ import "./globals.css";
 import { Providers } from "@/components/providers";
 
 export const metadata: Metadata = {
-  title: "KuroAI Console",
-  description: "AI infrastructure control center",
+  title: "KuroAI — API unifiée pour les modèles d'IA",
+  description: "Une API pour intégrer et piloter plusieurs modèles d'intelligence artificielle.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="fr" className="dark"><body><Providers>{children}</Providers></body></html>;
+  return <html lang="fr"><body><Providers>{children}</Providers></body></html>;
 }

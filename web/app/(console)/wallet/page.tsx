@@ -1,16 +1,68 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownToLine, CreditCard, Plus, ShieldCheck } from "lucide-react";
+import { ArrowDownToLine, CreditCard, Plus, WalletCards } from "lucide-react";
 import { api } from "@/lib/api";
 import { Card, ErrorState, formatFcfa, Loading, PageHeader } from "@/components/ui";
 
 export default function WalletPage() {
-  const queryClient = useQueryClient(); const wallet = useQuery({ queryKey: ["wallet"], queryFn: api.wallet }); const [show, setShow] = useState(false); const [amount, setAmount] = useState(""); const [provider, setProvider] = useState("mtn"); const [phone, setPhone] = useState(""); const [message, setMessage] = useState("");
-  const topUp = useMutation({ mutationFn: () => api.initiateTopUp(provider, Number(amount), phone), onSuccess: result => { setMessage(`Demande ${result.reference} créée. Elle sera créditée après confirmation opérateur.`); setShow(false); queryClient.invalidateQueries({ queryKey: ["transactions"] }); } });
-  function submit(event: FormEvent) { event.preventDefault(); topUp.mutate(); }
-  if (wallet.isLoading) return <><PageHeader eyebrow="Finances" title="Wallet" description="Gérez le solde prépayé de votre organisation." /><Loading /></>;
-  if (wallet.error) return <ErrorState message="Impossible de charger le wallet." />;
-  return <><PageHeader eyebrow="Finances" title="Wallet" description="Gérez le solde prépayé de votre organisation." action={<button onClick={() => setShow(!show)} className="flex items-center gap-2 rounded-md bg-cyan px-3 py-2 text-xs font-semibold text-ink hover:bg-[#75e1d5]"><Plus size={15} />Recharger</button>} />{message && <p className="mb-5 rounded-md border border-cyan/30 bg-cyan/10 px-4 py-3 text-sm text-cyan">{message}</p>}{topUp.error && <p className="mb-5 rounded-md border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">{topUp.error.message}</p>}<div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]"><Card className="relative overflow-hidden p-7"><div className="relative z-10"><div className="flex items-center justify-between"><p className="text-sm text-muted">Solde disponible</p><CreditCard size={20} className="text-cyan" /></div><p className="mt-8 text-4xl font-semibold tracking-tight">{formatFcfa(wallet.data?.balance_fcfa || 0)}</p><div className="mt-8 flex items-center gap-2 text-xs text-muted"><ShieldCheck size={15} className="text-cyan" />Portefeuille sécurisé KuroAI</div></div><div className="absolute -right-10 -top-12 h-52 w-52 rounded-full border border-cyan/10" /><div className="absolute -bottom-28 right-12 h-56 w-56 rounded-full border border-cyan/10" /></Card><Card className="p-7"><p className="text-sm font-medium">Comment ça marche</p><div className="mt-5 space-y-4 text-xs text-muted"><div className="flex gap-3"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-cyan/10 text-cyan">1</span><p>Ajoutez du crédit via MTN, Moov ou Orange Money.</p></div><div className="flex gap-3"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-cyan/10 text-cyan">2</span><p>Le webhook opérateur confirme automatiquement le dépôt.</p></div><div className="flex gap-3"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-cyan/10 text-cyan">3</span><p>Chaque requête IA est débitée selon son usage réel.</p></div></div></Card></div>{show && <Card className="mt-5 max-w-xl p-6"><div className="flex items-center justify-between"><p className="font-medium">Nouvelle recharge</p><button onClick={() => setShow(false)} className="text-xs text-muted hover:text-white">Annuler</button></div><form onSubmit={submit} className="mt-5 space-y-4"><label className="block text-xs text-muted">Opérateur<select value={provider} onChange={e => setProvider(e.target.value)} className="mt-2 h-10 w-full rounded-md border border-line bg-[#0b1018] px-3 text-sm text-white outline-none focus:border-cyan"><option value="mtn">MTN MoMo</option><option value="moov">Moov Money</option><option value="orange">Orange Money</option></select></label><label className="block text-xs text-muted">Montant FCFA<input required min="1" type="number" value={amount} onChange={e => setAmount(e.target.value)} className="mt-2 h-10 w-full rounded-md border border-line bg-[#0b1018] px-3 text-sm text-white outline-none focus:border-cyan" placeholder="25000" /></label><label className="block text-xs text-muted">Numéro de téléphone<input required type="tel" value={phone} onChange={e => setPhone(e.target.value)} className="mt-2 h-10 w-full rounded-md border border-line bg-[#0b1018] px-3 text-sm text-white outline-none focus:border-cyan" placeholder="+229 01 00 00 00 00" /></label><button disabled={topUp.isPending} className="h-10 w-full rounded-md bg-cyan text-sm font-semibold text-ink disabled:opacity-60">{topUp.isPending ? "Initialisation..." : "Continuer vers le paiement"}</button></form></Card>}</>;
+  const queryClient = useQueryClient();
+  const organizations = useQuery({ queryKey: ["organizations"], queryFn: api.organizations });
+  const [organizationId, setOrganizationId] = useState("");
+  const selectedOrganizationId = organizationId || organizations.data?.[0]?.id;
+  const wallet = useQuery({ queryKey: ["wallet", selectedOrganizationId], queryFn: () => api.wallet(selectedOrganizationId), enabled: organizations.isSuccess });
+  const [show, setShow] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [provider, setProvider] = useState("mtn");
+  const [phone, setPhone] = useState("");
+  const [message, setMessage] = useState("");
+  const topUp = useMutation({
+    mutationFn: () => api.initiateTopUp(provider, Number(amount), phone.trim(), selectedOrganizationId),
+    onSuccess: result => {
+      setMessage(`Demande simulée ${result.reference} créée. Aucun paiement réel n’a été initié.`);
+      setShow(false);
+      setAmount("");
+      void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+    },
+  });
+
+  useEffect(() => {
+    if (organizationId && !organizations.data?.some(item => item.id === organizationId)) setOrganizationId("");
+  }, [organizationId, organizations.data]);
+  useEffect(() => {
+    if (wallet.data && organizations.data?.length === 0) void queryClient.invalidateQueries({ queryKey: ["organizations"] });
+  }, [organizations.data?.length, queryClient, wallet.data]);
+
+  function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setMessage(""); topUp.mutate(); }
+  if (wallet.isLoading || organizations.isLoading) return <><PageHeader eyebrow="Facturation" title="Portefeuille" description="Solde prépayé de l’organisation en FCFA." /><Loading /></>;
+  if (wallet.error || organizations.error) return <ErrorState message="Impossible de charger le portefeuille." onRetry={() => { void wallet.refetch(); void organizations.refetch(); }} />;
+  const organization = organizations.data?.find(item => item.id === wallet.data?.organization_id);
+
+  return <>
+    <PageHeader eyebrow="Facturation" title="Portefeuille" description="Consultez le solde prépayé et les opérations d’une organisation." action={<div className="flex flex-wrap items-center gap-2"><label className="sr-only" htmlFor="wallet-organization">Organisation du portefeuille</label><select id="wallet-organization" aria-label="Organisation du portefeuille" value={selectedOrganizationId ?? ""} onChange={event => setOrganizationId(event.target.value)} className="h-9 max-w-[220px] rounded-md border border-line bg-white px-2.5 text-xs outline-none focus:border-cyan">{organizations.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select><button onClick={() => setShow(value => !value)} className="inline-flex h-9 items-center gap-2 rounded-md bg-[#c83200] px-3 text-[13px] font-medium text-white hover:bg-[#b72c00]"><Plus size={15} />Simuler une recharge</button></div>} />
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,.8fr)]">
+      <section className="border-y border-line py-5">
+        <div className="flex items-center justify-between"><div><p className="text-xs text-muted">Solde actuel</p><p className="mt-2 text-[34px] font-normal leading-tight tabular-nums">{formatFcfa(wallet.data?.balance_fcfa ?? 0)}</p></div><span className="grid h-10 w-10 place-items-center rounded-md bg-secondary text-muted"><WalletCards size={19} /></span></div>
+        <p className="mt-5 text-xs text-muted">Les appels rattachés à un projet sont débités selon les règles de prix actives.</p>
+      </section>
+      <section className="border-y border-line py-5">
+        <div className="flex items-center gap-2"><CreditCard size={16} className="text-muted" /><h2 className="text-sm font-medium">Recharges mobiles</h2></div>
+        <p className="mt-2 text-xs leading-5 text-muted">MTN, Moov et Orange sont proposés en mode simulation. Aucun paiement réel n’est traité dans cette version.</p>
+      </section>
+    </div>
+
+    {message && <p role="status" className="mt-5 rounded-md border border-[#eadbb8] bg-[#fcf8ee] px-3 py-2.5 text-xs text-[#805a00]">{message}</p>}
+    {topUp.error && <p role="alert" className="mt-5 rounded-md border border-[#efc7c2] bg-[#fff5f3] px-3 py-2.5 text-xs text-danger">{topUp.error.message}</p>}
+
+    {show && <Card className="mt-6 max-w-xl p-5">
+      <h2 className="text-sm font-medium">Préparer une recharge simulée</h2>
+      <form onSubmit={submit} className="mt-4 space-y-4">
+        <label className="block text-xs font-medium">Opérateur<select value={provider} onChange={event => setProvider(event.target.value)} className="mt-1.5 h-10 w-full rounded-md border border-line bg-white px-3 text-sm outline-none focus:border-cyan"><option value="mtn">MTN MoMo</option><option value="moov">Moov Money</option><option value="orange">Orange Money</option></select></label>
+        <label className="block text-xs font-medium">Montant en FCFA<input required min="1" type="number" inputMode="numeric" value={amount} onChange={event => setAmount(event.target.value)} className="mt-1.5 h-10 w-full rounded-md border border-line bg-white px-3 text-sm outline-none focus:border-cyan" placeholder="25000" /></label>
+        <label className="block text-xs font-medium">Numéro de téléphone<input required type="tel" autoComplete="tel" value={phone} onChange={event => setPhone(event.target.value)} className="mt-1.5 h-10 w-full rounded-md border border-line bg-white px-3 text-sm outline-none focus:border-cyan" placeholder="+229 ..." /></label>
+        <div className="flex items-center justify-end gap-2"><button type="button" onClick={() => setShow(false)} className="h-9 rounded-md border border-line px-3 text-xs text-muted hover:bg-secondary">Annuler</button><button disabled={!amount || !phone.trim() || topUp.isPending} className="inline-flex h-9 items-center gap-2 rounded-md bg-[#c83200] px-3 text-xs font-medium text-white hover:bg-[#b72c00] disabled:opacity-50"><ArrowDownToLine size={14} />{topUp.isPending ? "Préparation..." : "Créer la demande"}</button></div>
+      </form>
+    </Card>}
+  </>;
 }

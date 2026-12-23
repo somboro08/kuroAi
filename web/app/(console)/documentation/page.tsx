@@ -1,11 +1,63 @@
-import { ArrowUpRight, BookOpen, Code2, LockKeyhole, Server, Terminal } from "lucide-react";
-import { Card, PageHeader } from "@/components/ui";
+import { ArrowUpRight, BookOpen, Code2, KeyRound, Layers3, Radio, WalletCards } from "lucide-react";
+import { Card, PageHeader, StatusBadge } from "@/components/ui";
+import { API_URL } from "@/lib/api";
 
-const endpoints = [["POST", "/api/v1/chat/completions", "Envoyer un message à un modèle"], ["GET", "/api/v1/models", "Lister les modèles actifs"], ["GET", "/api/v1/usage", "Consulter la consommation"], ["GET", "/api/v1/wallet", "Lire le solde FCFA"]];
-const curlExample = ["curl http://localhost:8000/api/v1/chat/completions \\", "  -H \"Authorization: Bearer kuro_sk_live_...\" \\", "  -H \"Content-Type: application/json\" \\", "  -d '{\"model\":\"gpt-5\",\"messages\":[{\"role\":\"user\",\"content\":\"Bonjour\"}]}"].join("\\n");
+const routes = [
+  ["POST", "/auth/register", "Créer un compte et son espace"],
+  ["POST", "/auth/login", "Obtenir un jeton JWT"],
+  ["GET", "/models", "Lire le catalogue actif"],
+  ["POST", "/chat/completions", "Créer une complétion compatible OpenAI"],
+  ["POST", "/embeddings", "Créer des embeddings"],
+  ["GET", "/usage", "Consulter le journal d’usage"],
+  ["GET", "/wallet", "Lire le solde FCFA"],
+];
+
+const sample = `from kuroai import KuroAI
+
+client = KuroAI(api_key="kuro_sk_live_...")
+stream = client.chat.completions.create(
+    model="gpt-5",
+    messages=[{"role": "user", "content": "Bonjour"}],
+    stream=True,
+)
+for chunk in stream:
+    print(chunk.choices[0].delta.content or "", end="")`;
 
 export default function DocumentationPage() {
-  return <><PageHeader eyebrow="Ressources" title="Documentation API" description="Les primitives essentielles pour intégrer KuroAI à votre produit." action={<a href="http://localhost:8000/docs" target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-md border border-line bg-panel px-3 py-2 text-xs font-medium text-white hover:border-cyan">Ouvrir Swagger <ArrowUpRight size={14} /></a>} /><div className="grid gap-5 lg:grid-cols-[1fr_1.15fr]"><Card className="p-6"><div className="flex items-center gap-3"><div className="grid h-9 w-9 place-items-center rounded-md bg-cyan/10 text-cyan"><BookOpen size={18} /></div><div><p className="text-sm font-medium">Commencer rapidement</p><p className="text-xs text-muted">Une API unique pour vos modèles</p></div></div><div className="mt-7 space-y-5"><Step number="01" icon={LockKeyhole} title="Authentifiez votre client" text="Utilisez une clé API KuroAI dans le header Authorization Bearer." /><Step number="02" icon={Code2} title="Choisissez votre modèle" text="Le routeur sélectionne automatiquement OpenAI, Anthropic ou Gemini." /><Step number="03" icon={Terminal} title="Observez votre usage" text="Les tokens, coûts et latences sont journalisés après chaque appel." /></div></Card><Card className="overflow-hidden"><div className="border-b border-line px-6 py-5"><p className="text-sm font-medium">Endpoints principaux</p><p className="mt-1 text-xs text-muted">Base URL: http://localhost:8000</p></div><div className="divide-y divide-line">{endpoints.map(([method, path, text]) => <div key={path} className="flex items-center gap-4 px-6 py-4"><span className={`w-12 rounded px-1.5 py-1 text-center text-[9px] font-bold ${method === "POST" ? "bg-amber/10 text-amber" : "bg-cyan/10 text-cyan"}`}>{method}</span><div className="min-w-0"><p className="truncate font-mono text-xs text-white">{path}</p><p className="mt-1 text-xs text-muted">{text}</p></div></div>)}</div></Card></div><Card className="mt-5 overflow-hidden"><div className="flex items-center gap-3 border-b border-line px-6 py-5"><Server size={18} className="text-cyan" /><p className="text-sm font-medium">Exemple de requête chat</p></div><pre className="overflow-x-auto bg-[#0b1018] p-6 text-xs leading-6 text-[#b9c6d8]"><code>{curlExample}</code></pre></Card></>;
+  const docsUrl = `${API_URL.replace(/\/api\/v1\/?$/, "")}/docs`;
+  return <>
+    <PageHeader eyebrow="Ressources" title="Documentation" description="Références de l’API et exemples d’intégration KuroAI." action={<a href={docsUrl} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-md border border-line bg-white px-3 text-[13px] font-medium hover:bg-secondary">Ouvrir Swagger<ArrowUpRight size={14} /></a>} />
+
+    <section className="grid gap-8 lg:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)]">
+      <div>
+        <h2 className="text-[16px] font-medium">Pour commencer</h2>
+        <div className="mt-4 divide-y divide-line border-y border-line">
+          <Guide icon={KeyRound} title="Authentification" text="Utilisez un JWT pour le dashboard ou une clé de projet dans l’en-tête Authorization Bearer." />
+          <Guide icon={Layers3} title="Choix du modèle" text="Passez le slug du modèle dans la requête. Le routeur choisit le connecteur configuré." />
+          <Guide icon={Radio} title="Streaming" text="Ajoutez stream: true pour recevoir des événements SSE avec des deltas et le marqueur [DONE]." />
+          <Guide icon={WalletCards} title="Usage et facturation" text="Les logs et les règles de prix sont gérés par le backend. Les recharges mobiles sont simulées actuellement." />
+        </div>
+      </div>
+
+      <div>
+        <div className="flex items-center justify-between"><div><h2 className="text-[16px] font-medium">Routes principales</h2><p className="mt-1 text-xs text-muted">Base URL : {API_URL}</p></div><StatusBadge>FastAPI</StatusBadge></div>
+        <Card className="mt-4 overflow-hidden">
+          <div className="divide-y divide-line">{routes.map(([method, path, description]) => <div key={path} className="flex items-center gap-3 px-4 py-3"><span className={`w-11 shrink-0 rounded border px-1.5 py-1 text-center font-mono text-[9px] font-medium ${method === "POST" ? "border-[#efc7c2] bg-[#fff5f3] text-cyan" : "border-line bg-secondary text-muted"}`}>{method}</span><div className="min-w-0"><p className="truncate font-mono text-[11px] text-ink">{path}</p><p className="mt-0.5 truncate text-[11px] text-muted">{description}</p></div></div>)}</div>
+        </Card>
+      </div>
+    </section>
+
+    <section className="mt-9">
+      <div className="mb-3 flex items-center gap-2"><Code2 size={16} className="text-muted" /><h2 className="text-[16px] font-medium">Exemple Python en streaming</h2></div>
+      <Card className="overflow-hidden">
+        <div className="flex items-center justify-between border-b border-line px-4 py-2.5"><span className="text-xs text-muted">SDK local · Python</span><span className="font-mono text-[10px] text-muted">chat.completions.create</span></div>
+        <pre className="overflow-x-auto bg-[#f5f5f5] p-4 text-[11px] leading-6 text-ink sm:p-5 sm:text-xs"><code>{sample}</code></pre>
+      </Card>
+      <p className="mt-2 text-[11px] leading-5 text-muted">Le code source des SDK Python et TypeScript se trouve dans le dépôt. Leur publication PyPI/npm est distincte du déploiement de cette API.</p>
+    </section>
+  </>;
 }
 
-function Step({ number, icon: Icon, title, text }: { number: string; icon: typeof BookOpen; title: string; text: string }) { return <div className="flex gap-4"><span className="font-mono text-xs text-cyan">{number}</span><Icon size={17} className="shrink-0 text-muted" /><div><p className="text-sm font-medium">{title}</p><p className="mt-1 text-xs leading-5 text-muted">{text}</p></div></div>; }
+function Guide({ icon: Icon, title, text }: { icon: typeof BookOpen; title: string; text: string }) {
+  return <div className="flex gap-3 py-4"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-secondary text-muted"><Icon size={15} /></span><div><h3 className="text-[13px] font-medium">{title}</h3><p className="mt-1 text-xs leading-5 text-muted">{text}</p></div></div>;
+}

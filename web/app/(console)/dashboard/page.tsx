@@ -1,19 +1,64 @@
 "use client";
 
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, ArrowUpRight, Coins, Gauge, Layers3, TrendingUp } from "lucide-react";
+import { Activity, ArrowRight, BarChart3, Coins, Gauge, Layers3 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "@/lib/api";
-import { Card, ErrorState, formatFcfa, Loading, PageHeader } from "@/components/ui";
+import { Card, EmptyState, ErrorState, formatFcfa, formatDate, Loading, PageHeader } from "@/components/ui";
 
 export default function DashboardPage() {
-  const wallet = useQuery({ queryKey: ["wallet"], queryFn: api.wallet });
-  const summary = useQuery({ queryKey: ["usage-summary"], queryFn: api.usageSummary });
+  const wallet = useQuery({ queryKey: ["wallet"], queryFn: () => api.wallet() });
+  const summary = useQuery({ queryKey: ["usage-summary"], queryFn: () => api.usageSummary() });
   const usage = useQuery({ queryKey: ["usage", 1], queryFn: () => api.usage(1) });
-  const loading = wallet.isLoading || summary.isLoading || usage.isLoading;
-  if (loading) return <><PageHeader eyebrow="Workspace" title="Vue d’ensemble" description="Pilotez votre infrastructure IA depuis un seul espace." /><Loading /></>;
-  if (wallet.error || summary.error || usage.error) return <ErrorState message="Impossible de charger les données de la console. Vérifiez que l’API FastAPI est disponible." />;
-  const data = [...(usage.data?.items || [])].reverse().map((item, index) => ({ name: `#${index + 1}`, tokens: item.total_tokens, latency: item.latency_ms }));
-  const cards = [{ label: "Solde disponible", value: formatFcfa(wallet.data?.balance_fcfa || 0), note: "Wallet organisation", icon: Coins, color: "text-cyan" }, { label: "Requêtes totales", value: summary.data?.request_count.toLocaleString("fr-FR"), note: "Depuis le début", icon: Activity, color: "text-amber" }, { label: "Tokens consommés", value: summary.data?.total_tokens.toLocaleString("fr-FR"), note: "Input + output", icon: Layers3, color: "text-blue-300" }, { label: "Latence moyenne", value: `${Math.round(summary.data?.average_latency_ms || 0)} ms`, note: "Tous providers", icon: Gauge, color: "text-violet-300" }];
-  return <><PageHeader eyebrow="Workspace" title="Vue d’ensemble" description="Une lecture rapide de votre activité KuroAI." action={<button className="flex items-center gap-2 rounded-md border border-line bg-panel px-3 py-2 text-xs font-medium text-white hover:border-cyan"><ArrowUpRight size={15} />Voir la documentation</button>} /><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{cards.map(({ label, value, note, icon: Icon, color }) => <Card key={label} className="p-5"><div className="flex items-start justify-between"><div><p className="text-xs text-muted">{label}</p><p className="mt-3 text-2xl font-semibold tracking-tight">{value}</p><p className="mt-1 text-[11px] text-muted">{note}</p></div><Icon size={19} className={color} /></div></Card>)}</div><div className="mt-5 grid gap-5 xl:grid-cols-[1.6fr_1fr]"><Card className="p-5"><div className="flex items-start justify-between"><div><p className="text-sm font-medium">Activité tokens</p><p className="mt-1 text-xs text-muted">Sur les derniers appels enregistrés</p></div><TrendingUp size={17} className="text-cyan" /></div><div className="mt-6 h-[260px]">{data.length ? <ResponsiveContainer width="100%" height="100%"><AreaChart data={data}><defs><linearGradient id="tokens" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#53d6c7" stopOpacity={.3} /><stop offset="100%" stopColor="#53d6c7" stopOpacity={0} /></linearGradient></defs><CartesianGrid stroke="#202938" vertical={false} /><XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: "#8792a7", fontSize: 11 }} /><YAxis axisLine={false} tickLine={false} tick={{ fill: "#8792a7", fontSize: 11 }} /><Tooltip contentStyle={{ background: "#101621", border: "1px solid #293447", borderRadius: 6, color: "#fff" }} /><Area type="monotone" dataKey="tokens" stroke="#53d6c7" fill="url(#tokens)" strokeWidth={2} /></AreaChart></ResponsiveContainer> : <div className="grid h-full place-items-center text-sm text-muted">Pas encore de données d’usage</div>}</div></Card><Card className="p-5"><div className="flex items-start justify-between"><div><p className="text-sm font-medium">Répartition providers</p><p className="mt-1 text-xs text-muted">Requêtes par infrastructure</p></div><Activity size={17} className="text-amber" /></div><div className="mt-7 space-y-5">{Object.entries(summary.data?.by_provider || {}).map(([provider, item]) => <div key={provider}><div className="mb-2 flex justify-between text-xs"><span className="capitalize text-white">{provider}</span><span className="text-muted">{item.request_count} requêtes</span></div><div className="h-2 overflow-hidden rounded-full bg-[#202938]"><div className="h-full rounded-full bg-cyan" style={{ width: `${Math.min(100, (item.request_count / Math.max(1, summary.data?.request_count || 1)) * 100)}%` }} /></div></div>)}{!Object.keys(summary.data?.by_provider || {}).length && <p className="text-sm text-muted">Aucune consommation enregistrée.</p>}</div></Card></div></>;
+  const organizations = useQuery({ queryKey: ["organizations"], queryFn: api.organizations });
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  const loading = wallet.isLoading || summary.isLoading || usage.isLoading || organizations.isLoading || projects.isLoading;
+  if (loading) return <><PageHeader eyebrow="Espace de travail" title="Accueil" description="Vue synthétique de votre activité KuroAI." /><Loading /></>;
+  if (wallet.error || summary.error || usage.error || organizations.error || projects.error) return <ErrorState message="Certaines données du dashboard n’ont pas pu être chargées." onRetry={() => { void wallet.refetch(); void summary.refetch(); void usage.refetch(); void organizations.refetch(); void projects.refetch(); }} />;
+
+  const walletOrganization = organizations.data?.find(item => item.id === wallet.data?.organization_id);
+  const chartData = [...(usage.data?.items ?? [])].reverse().map((item, index) => ({ label: `#${index + 1}`, tokens: item.total_tokens }));
+  const stats = [
+    { label: "Solde du portefeuille", value: formatFcfa(wallet.data?.balance_fcfa ?? 0), note: walletOrganization?.name ?? "Organisation", icon: Coins },
+    { label: "Requêtes traitées", value: (summary.data?.request_count ?? 0).toLocaleString("fr-FR"), note: "Depuis la création", icon: Activity },
+    { label: "Tokens consommés", value: (summary.data?.total_tokens ?? 0).toLocaleString("fr-FR"), note: "Entrée et sortie", icon: Layers3 },
+    { label: "Latence moyenne", value: `${Math.round(summary.data?.average_latency_ms ?? 0)} ms`, note: "Tous les modèles", icon: Gauge },
+  ];
+
+  return <>
+    <PageHeader eyebrow="Espace de travail" title="Accueil" description="Vue synthétique de votre activité KuroAI." action={<Link href="/projects" className="inline-flex h-9 items-center gap-2 rounded-md border border-line bg-white px-3 text-[13px] font-medium hover:bg-secondary"><Layers3 size={15} />Gérer les projets</Link>} />
+
+    <section aria-label="Indicateurs d’usage" className="grid border-y border-line sm:grid-cols-2 xl:grid-cols-4">
+      {stats.map(({ label, value, note, icon: Icon }, index) => <div key={label} className={`border-line py-4 sm:px-4 ${index % 2 ? "sm:border-l" : ""} ${index >= 2 ? "sm:border-t xl:border-t-0" : ""} ${index > 0 ? "xl:border-l" : ""}`}>
+        <div className="flex items-center justify-between"><p className="text-xs text-muted">{label}</p><Icon size={15} className="text-muted" /></div>
+        <p className="mt-2 text-[22px] font-normal leading-7 text-ink">{value}</p><p className="mt-1 truncate text-[11px] text-muted">{note}</p>
+      </div>)}
+    </section>
+
+    <div className="mt-8 grid gap-9 xl:grid-cols-[minmax(0,1.5fr)_minmax(260px,.8fr)]">
+      <section className="min-w-0">
+        <div className="flex items-start justify-between gap-3"><div><h2 className="text-[16px] font-medium">Consommation récente</h2><p className="mt-1 text-xs text-muted">Tokens par appel enregistré · 50 derniers appels</p></div><Link href="/usage" className="inline-flex shrink-0 items-center gap-1 text-xs text-muted hover:text-cyan">Détails<ArrowRight size={13} /></Link></div>
+        <div className="mt-5 h-[250px] border-b border-line pb-2">
+          {chartData.length ? <ResponsiveContainer width="100%" height="100%"><AreaChart data={chartData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}><CartesianGrid stroke="#e6e6e6" vertical={false} /><XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: "#767676", fontSize: 11 }} minTickGap={24} /><YAxis axisLine={false} tickLine={false} tick={{ fill: "#767676", fontSize: 11 }} /><Tooltip contentStyle={{ background: "#fff", border: "1px solid #e6e6e6", borderRadius: 6, color: "#353535", fontSize: 12 }} /><Area type="monotone" dataKey="tokens" name="Tokens" stroke="#ff3b00" fill="#fff0eb" strokeWidth={1.8} /></AreaChart></ResponsiveContainer> : <EmptyState icon={BarChart3} title="Pas encore de données" detail="Les appels effectués avec une clé de projet apparaîtront ici." />}
+        </div>
+      </section>
+
+      <section>
+        <div className="flex items-start justify-between"><div><h2 className="text-[16px] font-medium">Activité par fournisseur</h2><p className="mt-1 text-xs text-muted">Répartition des requêtes suivies</p></div><BarChart3 size={16} className="text-muted" /></div>
+        <div className="mt-5 divide-y divide-line border-y border-line">
+          {Object.entries(summary.data?.by_provider ?? {}).map(([provider, item]) => <div key={provider} className="py-3"><div className="flex items-center justify-between text-xs"><span className="capitalize">{provider}</span><span className="text-muted">{item.request_count}</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-secondary"><div className="h-full rounded-full bg-cyan" style={{ width: `${Math.min(100, item.request_count / Math.max(1, summary.data?.request_count ?? 1) * 100)}%` }} /></div></div>)}
+          {!Object.keys(summary.data?.by_provider ?? {}).length && <p className="py-5 text-xs text-muted">Aucun appel enregistré pour le moment.</p>}
+        </div>
+        <div className="mt-5 flex items-center justify-between text-xs"><span className="text-muted">Projets actifs dans l’espace</span><span className="font-medium">{projects.data?.length ?? 0}</span></div>
+      </section>
+    </div>
+
+    <section className="mt-9">
+      <div className="mb-3 flex items-center justify-between"><h2 className="text-[16px] font-medium">Derniers appels</h2><Link href="/usage" className="inline-flex items-center gap-1 text-xs text-muted hover:text-cyan">Tout voir<ArrowRight size={13} /></Link></div>
+      <Card className="overflow-hidden">
+        {usage.data?.items.length ? <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-xs"><thead className="border-b border-line bg-secondary/60 text-[11px] font-medium text-muted"><tr><th className="px-4 py-2.5">Modèle</th><th className="px-4 py-2.5">Fournisseur</th><th className="px-4 py-2.5">Tokens</th><th className="px-4 py-2.5">Latence</th><th className="px-4 py-2.5">Statut</th><th className="px-4 py-2.5">Date</th></tr></thead><tbody className="divide-y divide-line">{usage.data.items.slice(0, 6).map(item => <tr key={item.id} className="hover:bg-secondary/40"><td className="px-4 py-3 font-medium">{item.model}</td><td className="px-4 py-3 capitalize text-muted">{item.provider}</td><td className="px-4 py-3 tabular-nums">{item.total_tokens.toLocaleString("fr-FR")}</td><td className="px-4 py-3 tabular-nums text-muted">{item.latency_ms} ms</td><td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-[10px] ${item.status === "success" ? "bg-[#f3faf5] text-[#267346]" : "bg-[#fff5f3] text-danger"}`}>{item.status}</span></td><td className="px-4 py-3 text-muted">{formatDate(item.created_at)}</td></tr>)}</tbody></table></div> : <EmptyState icon={Activity} title="Aucune requête pour le moment" detail="Créez un projet et une clé API pour commencer à envoyer des appels." />}
+      </Card>
+    </section>
+  </>;
 }
