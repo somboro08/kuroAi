@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.models.auth import Organization, User
 from app.models.wallet import Wallet
-from app.schemas.organization import OrganizationCreate
+from app.schemas.organization import OrganizationCreate, OrganizationUpdate
 
 def ensure_default_organization(db: Session, user: User) -> Organization:
     db.scalar(select(User).where(User.id == user.id).with_for_update())
@@ -24,6 +24,16 @@ def create_organization(db: Session, user: User, data: OrganizationCreate) -> Or
     db.add(organization)
     db.flush()
     db.add(Wallet(organization_id=organization.id))
+    db.commit()
+    db.refresh(organization)
+    return organization
+
+def update_organization(db: Session, user: User, organization_id: UUID, data: OrganizationUpdate) -> Organization:
+    organization = get_owned_organization(db, user, organization_id)
+    if organization is None:
+        from fastapi import HTTPException, status
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+    organization.name = data.name
     db.commit()
     db.refresh(organization)
     return organization
