@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownLeft, ArrowUpRight, Receipt } from "lucide-react";
 import { api } from "@/lib/api";
-import { Card, EmptyState, ErrorState, formatDate, formatFcfa, Loading, PageHeader, StatusBadge } from "@/components/ui";
+import { Card, EmptyState, ErrorState, formatDate, formatFcfa, LoadingSkeleton, PageHeader, StatusBadge } from "@/components/ui";
 
 export default function TransactionsPage() {
   const [page, setPage] = useState(1);
@@ -12,7 +12,7 @@ export default function TransactionsPage() {
   const organizations = useQuery({ queryKey: ["organizations"], queryFn: api.organizations });
   const selectedOrganizationId = organizationId || organizations.data?.[0]?.id;
   const transactions = useQuery({ queryKey: ["transactions", page, selectedOrganizationId], queryFn: () => api.transactions(page, selectedOrganizationId), enabled: organizations.isSuccess });
-  if (organizations.isLoading || transactions.isLoading) return <><PageHeader eyebrow="Facturation" title="Transactions" description="Mouvements du portefeuille de l’organisation." /><Loading /></>;
+  if (organizations.isLoading || transactions.isLoading) return <><PageHeader eyebrow="Facturation" title="Transactions" description="Mouvements du portefeuille de l’organisation." /><LoadingSkeleton rows={5} /></>;
   if (organizations.error || transactions.error) return <ErrorState message="Impossible de charger les transactions." onRetry={() => { void organizations.refetch(); void transactions.refetch(); }} />;
 
   return <>
