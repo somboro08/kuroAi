@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Activity, ArrowRight, BarChart3, Coins, Gauge, Layers3 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "@/lib/api";
-import { Card, EmptyState, ErrorState, formatFcfa, formatDate, Loading, PageHeader } from "@/components/ui";
+import { Card, EmptyState, ErrorState, formatFcfa, formatDate, LoadingSkeleton, PageHeader } from "@/components/ui";
 
 export default function DashboardPage() {
   const wallet = useQuery({ queryKey: ["wallet"], queryFn: () => api.wallet() });
@@ -14,7 +14,7 @@ export default function DashboardPage() {
   const organizations = useQuery({ queryKey: ["organizations"], queryFn: api.organizations });
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const loading = wallet.isLoading || summary.isLoading || usage.isLoading || organizations.isLoading || projects.isLoading;
-  if (loading) return <><PageHeader eyebrow="Espace de travail" title="Accueil" description="Vue synthétique de votre activité KuroAI." /><Loading /></>;
+  if (loading) return <><PageHeader eyebrow="Espace de travail" title="Accueil" description="Vue synthétique de votre activité KuroAI." /><LoadingSkeleton rows={5} /></>;
   if (wallet.error || summary.error || usage.error || organizations.error || projects.error) return <ErrorState message="Certaines données du dashboard n’ont pas pu être chargées." onRetry={() => { void wallet.refetch(); void summary.refetch(); void usage.refetch(); void organizations.refetch(); void projects.refetch(); }} />;
 
   const walletOrganization = organizations.data?.find(item => item.id === wallet.data?.organization_id);
