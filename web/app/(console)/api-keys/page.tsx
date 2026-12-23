@@ -31,7 +31,7 @@ export default function ApiKeysPage() {
     }
   }
 
-  if (keys.isLoading || projects.isLoading) return <><PageHeader eyebrow="Développement" title="Clés API" description="Créez et révoquez les accès de vos projets." /><LoadingSkeleton rows={5} /></>;
+  if (keys.isLoading || projects.isLoading) return <><PageHeader eyebrow="Développement" title="Clés API" description="Créez et révoquez les accès de vos projets." /><LoadingSkeleton rows={5} variant="table" /></>;
   if (keys.error || projects.error) return <ErrorState message="Impossible de charger les clés et les projets." onRetry={() => { void keys.refetch(); void projects.refetch(); }} />;
 
   return <>
