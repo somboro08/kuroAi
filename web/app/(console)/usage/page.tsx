@@ -14,7 +14,7 @@ export default function UsagePage() {
   const summary = useQuery({ queryKey: ["usage-summary", projectId], queryFn: () => api.usageSummary(projectId || undefined) });
   const usage = useQuery({ queryKey: ["usage", page, projectId], queryFn: () => api.usage(page, projectId || undefined) });
 
-  if (projects.isLoading || summary.isLoading || usage.isLoading) return <><PageHeader eyebrow="Observabilité" title="Consommation" description="Suivez les appels, les tokens et les coûts retournés par l’API." /><LoadingSkeleton rows={5} /></>;
+  if (projects.isLoading || summary.isLoading || usage.isLoading) return <><PageHeader eyebrow="Observabilité" title="Consommation" description="Suivez les appels, les tokens et les coûts retournés par l’API." /><LoadingSkeleton rows={5} variant="table" /></>;
   if (projects.error || summary.error || usage.error) return <ErrorState message="Les données de consommation sont indisponibles." onRetry={() => { void projects.refetch(); void summary.refetch(); void usage.refetch(); }} />;
 
   const models = Object.entries(summary.data?.by_model ?? {}).map(([name, item]) => ({ name, requêtes: item.request_count, tokens: item.total_tokens }));
