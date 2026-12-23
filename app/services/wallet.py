@@ -51,10 +51,15 @@ def debit_wallet(db: Session, organization_id: UUID, amount_fcfa: Decimal, refer
     existing = db.scalar(select(Transaction).where(Transaction.reference == reference))
     if existing is not None:
         existing_wallet = db.get(Wallet, existing.wallet_id)
-        if existing_wallet is None or existing_wallet.organization_id != organization_id or existing.type != "api_usage":
+        if existing_wallet is None or existing_wallet.organization_id != organization_id or existing.type != "api_usage" or existing.amount_fcfa != amount_fcfa:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Transaction reference already used")
         return existing
     wallet = _locked_wallet(db, organization_id)
+    existing = db.scalar(select(Transaction).where(Transaction.reference == reference))
+    if existing is not None:
+        if existing.wallet_id != wallet.id or existing.type != "api_usage" or existing.amount_fcfa != amount_fcfa:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Transaction reference already used")
+        return existing
     if wallet.balance_fcfa < amount_fcfa:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
@@ -72,10 +77,15 @@ def credit_wallet(db: Session, organization_id: UUID, amount_fcfa: Decimal, prov
     existing = db.scalar(select(Transaction).where(Transaction.reference == reference))
     if existing is not None:
         existing_wallet = db.get(Wallet, existing.wallet_id)
-        if existing_wallet is None or existing_wallet.organization_id != organization_id or existing.type != "deposit":
+        if existing_wallet is None or existing_wallet.organization_id != organization_id or existing.type != "deposit" or existing.amount_fcfa != amount_fcfa or existing.provider != provider:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Transaction reference already used")
         return existing
     wallet = _locked_wallet(db, organization_id)
+    existing = db.scalar(select(Transaction).where(Transaction.reference == reference))
+    if existing is not None:
+        if existing.wallet_id != wallet.id or existing.type != "deposit" or existing.amount_fcfa != amount_fcfa or existing.provider != provider:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Transaction reference already used")
+        return existing
     wallet.balance_fcfa += amount_fcfa
     transaction = Transaction(wallet_id=wallet.id, type="deposit", provider=provider, amount_fcfa=amount_fcfa, reference=reference, status="success", metadata_json=metadata or {})
     db.add(transaction)
