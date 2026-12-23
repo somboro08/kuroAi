@@ -18,7 +18,10 @@ def update_project(db: Session, user: User, project_id, data: ProjectUpdate) -> 
     project = db.scalar(select(Project).join(Organization).where(Project.id == project_id, Organization.owner_id == user.id))
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
-    for field, value in data.model_dump(exclude_unset=True).items():
+    changes = data.model_dump(exclude_unset=True)
+    if "name" in changes and not changes["name"]:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Project name cannot be empty")
+    for field, value in changes.items():
         setattr(project, field, value)
     db.commit()
     db.refresh(project)
