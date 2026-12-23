@@ -21,7 +21,7 @@ export default function ApiKeysPage() {
   async function copyKey() { if (!createdKey) return; await navigator.clipboard.writeText(createdKey); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }
 
   if (keys.isLoading || projects.isLoading) return <><PageHeader eyebrow="Développement" title="Clés API" description="Créez et révoquez les accès de vos projets." /><LoadingSkeleton rows={5} /></>;
-  if (keys.error || projects.error) return <ErrorState message="Impossible de charger les clés et les projets." />;
+  if (keys.error || projects.error) return <ErrorState message="Impossible de charger les clés et les projets." onRetry={() => { void keys.refetch(); void projects.refetch(); }} />;
 
   return <>
     <PageHeader eyebrow="Développement" title="Clés API" description="Créez et révoquez les accès de vos projets." action={<button disabled={!projects.data?.length} onClick={() => setFormOpen(value => !value)} className="inline-flex h-9 items-center gap-2 rounded-md bg-[#c83200] px-3 text-[13px] font-medium text-white hover:bg-[#b72c00] disabled:opacity-50"><Plus size={15} />Nouvelle clé</button>} />
