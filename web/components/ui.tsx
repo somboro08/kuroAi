@@ -19,11 +19,16 @@ export function Skeleton({ className = "" }: { className?: string }) {
   return <div aria-hidden="true" className={`skeleton ${className}`} />;
 }
 
-export function LoadingSkeleton({ rows = 3, variant = "list" }: { rows?: number; variant?: "list" | "table" | "metrics" }) {
+export function LoadingSkeleton({ rows = 3, variant = "list" }: { rows?: number; variant?: "list" | "table" | "metrics" | "wallet" }) {
   if (variant === "metrics") return <div role="status" aria-label="Chargement du contenu" className="space-y-5 py-2">
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{Array.from({ length: 4 }, (_, index) => <div key={index} className="rounded-lg border border-line bg-white p-4"><Skeleton className="h-3 w-24" /><Skeleton className="mt-4 h-7 w-32" /><Skeleton className="mt-3 h-2.5 w-20" /></div>)}</div>
     <div className="rounded-lg border border-line bg-white p-4"><Skeleton className="h-4 w-40" /><Skeleton className="mt-5 h-52 w-full" /></div>
     <div className="rounded-lg border border-line bg-white p-4"><Skeleton className="h-4 w-36" />{Array.from({ length: 3 }, (_, index) => <div key={index} className="mt-4 flex gap-3"><Skeleton className="h-8 w-8" /><Skeleton className="h-3 flex-1 self-center" /><Skeleton className="h-3 w-16 self-center" /></div>)}</div>
+  </div>;
+
+  if (variant === "wallet") return <div role="status" aria-label="Chargement du portefeuille" className="grid gap-6 py-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,.8fr)]">
+    <div className="rounded-lg border border-line bg-white p-5"><Skeleton className="h-3 w-24" /><Skeleton className="mt-4 h-10 w-48" /><Skeleton className="mt-5 h-3 w-3/4" /></div>
+    <div className="rounded-lg border border-line bg-white p-5"><Skeleton className="h-4 w-36" /><Skeleton className="mt-4 h-3 w-full" /><Skeleton className="mt-2 h-3 w-4/5" /></div>
   </div>;
 
   if (variant === "table") return <div role="status" aria-label="Chargement du tableau" className="overflow-hidden rounded-lg border border-line bg-white">
