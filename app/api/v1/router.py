@@ -10,6 +10,7 @@ from app.api.v1.routes.chat import router as chat_router
 from app.api.v1.routes.usage import router as usage_router
 from app.api.v1.routes.wallet import router as wallet_router
 from app.api.v1.routes.embeddings import router as embeddings_router
+from app.api.v1.routes.admin import router as admin_router
 
 router = APIRouter()
 router.include_router(health_router, tags=["health"])
@@ -22,3 +23,4 @@ router.include_router(chat_router)
 router.include_router(usage_router)
 router.include_router(wallet_router)
 router.include_router(embeddings_router)
+router.include_router(admin_router)
