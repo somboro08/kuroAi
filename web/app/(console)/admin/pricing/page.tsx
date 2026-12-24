@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronUp, CircleAlert, LoaderCircle, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
@@ -24,6 +24,8 @@ export default function AdminPricingPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>({ input: "", output: "", active: true });
   const [savedSlug, setSavedSlug] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [providerFilter, setProviderFilter] = useState("all");
 
   const mutation = useMutation({
     mutationFn: (payload: { slug: string; draft: Draft }) => api.updateAdminPricing(payload.slug, {
@@ -55,6 +57,12 @@ export default function AdminPricingPage() {
 
   const configured = pricing.data.items.filter(item => item.pricing_configured).length;
   const activeCount = pricing.data.items.filter(item => item.model_active).length;
+  const providers = Array.from(new Set(pricing.data.items.map(item => item.provider))).sort();
+  const visibleItems = useMemo(() => pricing.data?.items.filter(item => {
+    const term = search.trim().toLocaleLowerCase();
+    const matchesSearch = !term || `${item.display_name} ${item.model_slug} ${item.provider}`.toLocaleLowerCase().includes(term);
+    return matchesSearch && (providerFilter === "all" || item.provider === providerFilter);
+  }) ?? [], [pricing.data, search, providerFilter]);
 
   return <>
     <PageHeader eyebrow="Administration de la plateforme" title="Tarification" description="Définissez les coûts d’entrée et de sortie en FCFA par million de tokens. Ces valeurs sont utilisées directement par le moteur de facturation." />
@@ -67,16 +75,20 @@ export default function AdminPricingPage() {
       <CircleAlert size={15} className="mt-0.5 shrink-0" />
       <p>Ne saisissez que les tarifs confirmés dans les contrats ou les grilles officielles des fournisseurs, convertis en FCFA. Un tarif nul ou une règle inactive ne rend pas les appels gratuits : les appels concernés restent bloqués. Les valeurs sont appliquées immédiatement après enregistrement.</p>
     </div>
+    <div className="mb-3 flex flex-col gap-2 sm:flex-row">
+      <input aria-label="Rechercher un modèle" value={search} onChange={event => setSearch(event.target.value)} placeholder="Rechercher un modèle…" className="h-9 min-w-0 flex-1 rounded-md border border-line bg-white px-3 text-xs outline-none focus:border-accent" />
+      <select aria-label="Filtrer par fournisseur" value={providerFilter} onChange={event => setProviderFilter(event.target.value)} className="h-9 rounded-md border border-line bg-white px-3 text-xs text-ink outline-none focus:border-accent"><option value="all">Tous les fournisseurs</option>{providers.map(provider => <option key={provider} value={provider}>{provider}</option>)}</select>
+    </div>
     <Card className="overflow-hidden">
-      {pricing.data.items.length === 0 ? <EmptyState title="Aucun modèle dans le catalogue" detail="Ajoutez d’abord les modèles dans le catalogue de la plateforme." /> : <div className="divide-y divide-line">
-        {pricing.data.items.map(item => {
+      {pricing.data.items.length === 0 ? <EmptyState title="Aucun modèle dans le catalogue" detail="Ajoutez d’abord les modèles dans le catalogue de la plateforme." /> : visibleItems.length === 0 ? <EmptyState title="Aucun résultat" detail="Modifiez la recherche ou le fournisseur sélectionné." /> : <div className="divide-y divide-line">
+        {visibleItems.map(item => {
           const editing = selected === item.model_slug;
           return <div key={item.model_slug}>
             <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2"><p className="text-[13px] font-medium text-ink">{item.display_name}</p><StatusBadge>{item.provider}</StatusBadge>{item.pricing_configured ? <StatusBadge tone="success">Facturation prête</StatusBadge> : <StatusBadge tone="warning">Tarif incomplet</StatusBadge>}</div>
                 <p className="mt-1 font-mono text-[10px] text-muted">{item.model_slug}</p>
-                <p className="mt-1 text-[11px] text-muted">Entrée : {item.input_fcfa_per_million == null ? "Non défini" : formatFcfa(item.input_fcfa_per_million)} / million · Sortie : {item.output_fcfa_per_million == null ? "Non défini" : formatFcfa(item.output_fcfa_per_million)} / million</p>
+                <p className="mt-1 text-[11px] text-muted">Entrée : {item.input_fcfa_per_million == null ? "Non défini" : formatFcfa(item.input_fcfa_per_million)} / million · {item.billing_mode === "embedding" ? "Sortie : non facturée" : `Sortie : ${item.output_fcfa_per_million == null ? "Non définie" : `${formatFcfa(item.output_fcfa_per_million)} / million`}`}</p>
               </div>
               <div className="flex items-center gap-2">
                 <StatusBadge tone={item.model_active ? "success" : "neutral"}>{item.model_active ? "Catalogue actif" : "Catalogue inactif"}</StatusBadge>
@@ -86,13 +98,13 @@ export default function AdminPricingPage() {
             {editing && <div className="border-t border-line bg-secondary/30 px-4 py-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-xs font-medium text-ink">Coût d’entrée (FCFA / 1 M tokens)<input type="number" min="0" step="0.000001" inputMode="decimal" value={draft.input} onChange={event => setDraft(current => ({ ...current, input: event.target.value }))} className="mt-1.5 h-10 w-full rounded-md border border-line bg-white px-3 text-sm font-normal outline-none focus:border-accent" placeholder="Ex. 125.50" /></label>
-                <label className="text-xs font-medium text-ink">Coût de sortie (FCFA / 1 M tokens)<input type="number" min="0" step="0.000001" inputMode="decimal" value={draft.output} onChange={event => setDraft(current => ({ ...current, output: event.target.value }))} className="mt-1.5 h-10 w-full rounded-md border border-line bg-white px-3 text-sm font-normal outline-none focus:border-accent" placeholder="Ex. 350.00" /></label>
+                {item.billing_mode === "chat" && <label className="text-xs font-medium text-ink">Coût de sortie (FCFA / 1 M tokens)<input type="number" min="0" step="0.000001" inputMode="decimal" value={draft.output} onChange={event => setDraft(current => ({ ...current, output: event.target.value }))} className="mt-1.5 h-10 w-full rounded-md border border-line bg-white px-3 text-sm font-normal outline-none focus:border-accent" placeholder="Ex. 350.00" /></label>}
               </div>
               <label className="mt-3 flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={draft.active} onChange={event => setDraft(current => ({ ...current, active: event.target.checked }))} className="accent-[#FF3B00]" />Règle active</label>
               {mutation.isError && <p role="alert" className="mt-3 text-xs text-danger">{mutation.error.message || "Échec de l’enregistrement."}</p>}
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <p className="text-[11px] text-muted">La règle concerne {item.model_slug} chez {item.provider}.</p>
-                <button type="button" disabled={mutation.isPending || !draft.input.trim() || !draft.output.trim() || Number(draft.input) < 0 || Number(draft.output) < 0 || !Number.isFinite(Number(draft.input)) || !Number.isFinite(Number(draft.output))} onClick={() => mutation.mutate({ slug: item.model_slug, draft })} className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3.5 text-xs font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">{mutation.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}Enregistrer les tarifs</button>
+                <button type="button" disabled={mutation.isPending || !draft.input.trim() || (item.billing_mode === "chat" && !draft.output.trim()) || Number(draft.input) < 0 || Number(draft.output) < 0 || !Number.isFinite(Number(draft.input)) || !Number.isFinite(Number(draft.output))} onClick={() => mutation.mutate({ slug: item.model_slug, draft })} className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3.5 text-xs font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">{mutation.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}Enregistrer les tarifs</button>
               </div>
             </div>}
           </div>;
@@ -100,6 +112,6 @@ export default function AdminPricingPage() {
       </div>}
     </Card>
     {savedSlug && <p role="status" className="mt-3 text-xs text-[#267346]">Tarification mise à jour pour {savedSlug}.</p>}
-    <p className="mt-4 text-[11px] leading-5 text-muted">Les prix affichés ici sont les paramètres de facturation KuroAI, pas une copie automatique des prix fournisseurs. Pour les embeddings, seul le tarif d’entrée est utilisé ; le tarif de sortie peut rester à zéro. Pour activer la facturation du chat, entrée et sortie doivent toutes deux être strictement positives.</p>
+    <p className="mt-4 text-[11px] leading-5 text-muted">Les prix affichés ici sont les paramètres de facturation KuroAI, pas une copie automatique des prix fournisseurs. Les embeddings sont facturés sur les tokens d’entrée uniquement ; le chat nécessite des tarifs d’entrée et de sortie strictement positifs.</p>
   </>;
 }
