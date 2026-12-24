@@ -1,4 +1,5 @@
 from decimal import Decimal
+from datetime import datetime, timedelta, timezone
 from math import ceil
 from uuid import UUID, uuid4
 
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models.ai_model import AIModel
 from app.models.auth import Organization, Project, User
-from app.models.wallet import PricingRule, Transaction, Wallet
+from app.models.wallet import PricingRule, Transaction, Wallet, WalletReservation
 from app.services.organizations import ensure_default_organization
 
 
@@ -60,15 +61,136 @@ def debit_wallet(db: Session, organization_id: UUID, amount_fcfa: Decimal, refer
         if existing.wallet_id != wallet.id or existing.type != "api_usage" or existing.amount_fcfa != amount_fcfa:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Transaction reference already used")
         return existing
-    if wallet.balance_fcfa < amount_fcfa:
+    if wallet.balance_fcfa - wallet.reserved_fcfa < amount_fcfa:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient available wallet balance")
     wallet.balance_fcfa -= amount_fcfa
     transaction = Transaction(wallet_id=wallet.id, type="api_usage", provider="internal", amount_fcfa=amount_fcfa, reference=reference, status="success", metadata_json=metadata or {})
     db.add(transaction)
     db.commit()
     db.refresh(transaction)
     return transaction
+
+
+def reserve_wallet_funds(
+    db: Session,
+    organization_id: UUID,
+    amount_fcfa: Decimal,
+    reference: str,
+    metadata: dict | None = None,
+) -> WalletReservation:
+    """Atomically reserve spendable funds before making an upstream provider call."""
+    if amount_fcfa <= 0:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Reservation amount must be greater than zero")
+    wallet = _locked_wallet(db, organization_id)
+    existing = db.scalar(select(WalletReservation).where(WalletReservation.reference == reference))
+    if existing is not None:
+        if existing.wallet_id != wallet.id or existing.amount_fcfa != amount_fcfa or existing.status != "pending":
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Wallet reservation reference already used")
+        return existing
+
+    expired = list(db.scalars(
+        select(WalletReservation)
+        .where(
+            WalletReservation.wallet_id == wallet.id,
+            WalletReservation.status == "pending",
+            WalletReservation.expires_at <= func.now(),
+        )
+        .with_for_update()
+    ).all())
+    if expired:
+        released_total = sum((item.amount_fcfa for item in expired), Decimal("0"))
+        wallet.reserved_fcfa = max(Decimal("0"), wallet.reserved_fcfa - released_total)
+        for item in expired:
+            item.status = "expired"
+            item.settled_at = datetime.now(timezone.utc)
+
+    available = wallet.balance_fcfa - wallet.reserved_fcfa
+    if available < amount_fcfa:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient available wallet balance")
+    wallet.reserved_fcfa += amount_fcfa
+    reservation = WalletReservation(
+        wallet_id=wallet.id,
+        reference=reference,
+        amount_fcfa=amount_fcfa,
+        status="pending",
+        metadata_json=metadata or {},
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+    )
+    db.add(reservation)
+    db.commit()
+    db.refresh(reservation)
+    return reservation
+
+
+def settle_wallet_reservation(
+    db: Session,
+    reference: str,
+    actual_amount_fcfa: Decimal,
+    metadata: dict | None = None,
+) -> WalletReservation:
+    """Release a reservation and debit the actual cost without consuming other holds."""
+    if actual_amount_fcfa < 0:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Settlement amount cannot be negative")
+    reservation = db.scalar(
+        select(WalletReservation).where(WalletReservation.reference == reference).with_for_update()
+    )
+    if reservation is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wallet reservation not found")
+    if reservation.status != "pending":
+        return reservation
+    wallet = db.scalar(select(Wallet).where(Wallet.id == reservation.wallet_id).with_for_update())
+    if wallet is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wallet not found")
+
+    wallet.reserved_fcfa = max(Decimal("0"), wallet.reserved_fcfa - reservation.amount_fcfa)
+    available_after_release = max(Decimal("0"), wallet.balance_fcfa - wallet.reserved_fcfa)
+    charged_amount = min(actual_amount_fcfa, available_after_release)
+    if charged_amount > 0:
+        wallet.balance_fcfa -= charged_amount
+        db.add(Transaction(
+            wallet_id=wallet.id,
+            type="api_usage",
+            provider="internal",
+            amount_fcfa=charged_amount,
+            reference=reference,
+            status="success",
+            metadata_json={**(reservation.metadata_json or {}), **(metadata or {})},
+        ))
+    reservation.settled_fcfa = charged_amount
+    reservation.status = "settled"
+    reservation.settled_at = datetime.now(timezone.utc)
+    if actual_amount_fcfa > charged_amount:
+        reservation.metadata_json = {
+            **(reservation.metadata_json or {}),
+            **(metadata or {}),
+            "uncollected_amount_fcfa": str(actual_amount_fcfa - charged_amount),
+        }
+    db.commit()
+    db.refresh(reservation)
+    return reservation
+
+
+def release_wallet_reservation(db: Session, reference: str, metadata: dict | None = None) -> WalletReservation | None:
+    """Release a pending hold after an upstream failure or cancellation."""
+    reservation = db.scalar(
+        select(WalletReservation).where(WalletReservation.reference == reference).with_for_update()
+    )
+    if reservation is None or reservation.status != "pending":
+        return reservation
+    wallet = db.scalar(select(Wallet).where(Wallet.id == reservation.wallet_id).with_for_update())
+    if wallet is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wallet not found")
+    wallet.reserved_fcfa = max(Decimal("0"), wallet.reserved_fcfa - reservation.amount_fcfa)
+    reservation.status = "released"
+    reservation.settled_at = datetime.now(timezone.utc)
+    if metadata:
+        reservation.metadata_json = {**(reservation.metadata_json or {}), **metadata}
+    db.commit()
+    db.refresh(reservation)
+    return reservation
 
 
 def credit_wallet(db: Session, organization_id: UUID, amount_fcfa: Decimal, provider: str, reference: str, metadata: dict | None = None) -> Transaction:
@@ -141,7 +263,7 @@ def summarize_wallet(db: Session, organization_id: UUID) -> dict:
             func.count(Transaction.id).label("transaction_count"),
         ).select_from(Transaction).where(Transaction.wallet_id == wallet.id)
     ).one()
-    return {"balance_fcfa": wallet.balance_fcfa, "total_deposits_fcfa": totals.deposits, "total_usage_fcfa": totals.usage, "pending_deposits_fcfa": totals.pending, "transaction_count": totals.transaction_count}
+    return {"balance_fcfa": wallet.balance_fcfa, "reserved_fcfa": wallet.reserved_fcfa, "available_fcfa": max(Decimal("0"), wallet.balance_fcfa - wallet.reserved_fcfa), "total_deposits_fcfa": totals.deposits, "total_usage_fcfa": totals.usage, "pending_deposits_fcfa": totals.pending, "transaction_count": totals.transaction_count}
 
 
 def list_transactions(db: Session, organization_id: UUID, page: int, page_size: int, transaction_type: str | None = None, transaction_status: str | None = None) -> tuple[list[Transaction], int]:
