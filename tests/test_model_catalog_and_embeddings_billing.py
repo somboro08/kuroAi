@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.models.ai_model import AIModel
 from app.models.base import Base
-from app.models.wallet import PricingRule
+from app.models.wallet import PricingRule, Transaction, Wallet
 from app.services.models import list_active_models_with_pricing_status
 from app.services.wallet import estimate_embedding_cost
 
@@ -83,3 +83,9 @@ def test_embedding_cost_uses_input_tokens_only():
         ))
         db.commit()
         assert estimate_embedding_cost(db, "text-embedding-3-small", "openai", 1000) == Decimal("0.1")
+
+
+
+def test_wallet_and_transaction_columns_keep_fractional_fcfa_precision():
+    assert Wallet.__table__.c.balance_fcfa.type.scale == 6
+    assert Transaction.__table__.c.amount_fcfa.type.scale == 6
