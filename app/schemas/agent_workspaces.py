@@ -44,7 +44,7 @@ class AgentWorkspaceExecRequest(BaseModel):
     @field_validator("argv")
     @classmethod
     def valid_argv(cls, value: list[str]) -> list[str]:
-        if not value or not value[0] or any("\\x00" in item or len(item) > 4096 for item in value):
+        if not value or not value[0] or any(chr(0) in item or len(item) > 4096 for item in value):
             raise ValueError("Invalid command arguments")
         return value
 
@@ -68,7 +68,7 @@ class AgentWorkspaceExecResponse(BaseModel):
 def _validate_workspace_path(value: str) -> str:
     from pathlib import PurePosixPath
 
-    if not value or "\\x00" in value or "\\\\" in value:
+    if not value or chr(0) in value or "\\\\" in value:
         raise ValueError("Invalid workspace file path")
     path = PurePosixPath(value)
     if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
