@@ -1,5 +1,6 @@
 """Workspace lifecycle control plane; code execution is delegated to a separate runtime."""
 from datetime import datetime, timedelta, timezone
+import re
 from uuid import UUID
 
 import httpx
@@ -54,6 +55,10 @@ def create_agent_workspace(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
     base_url, token = _runtime_config()
 
+    locked_task = db.scalar(select(AgentTask).where(AgentTask.id == task.id).with_for_update())
+    if locked_task is None or locked_task.status != "active":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
+
     active = db.scalar(
         select(AgentWorkspace).where(
             AgentWorkspace.task_id == task.id,
@@ -99,7 +104,11 @@ def create_agent_workspace(
         )
         runtime_id = result.get("id")
         runtime_status = result.get("status", "provisioning")
-        if not isinstance(runtime_id, str) or not runtime_id or runtime_status not in {"provisioning", "ready"}:
+        if (
+            not isinstance(runtime_id, str)
+            or re.fullmatch(r"[A-Za-z0-9_-]{1,128}", runtime_id) is None
+            or runtime_status not in {"provisioning", "ready"}
+        ):
             raise ValueError("Sandbox runtime returned an invalid workspace response")
         workspace.runtime_id = runtime_id
         workspace.status = runtime_status
@@ -141,7 +150,18 @@ def list_agent_workspaces(db: Session, user, task_id: UUID) -> list[AgentWorkspa
 
 
 def stop_agent_workspace(db: Session, user, workspace_id: UUID) -> AgentWorkspace:
-    workspace = get_agent_workspace(db, user, workspace_id)
+    workspace = db.scalar(
+        select(AgentWorkspace)
+        .join(AgentTask, AgentWorkspace.task_id == AgentTask.id)
+        .where(
+            AgentWorkspace.id == workspace_id,
+            AgentWorkspace.created_by == user.id,
+            AgentTask.created_by == user.id,
+        )
+        .with_for_update()
+    )
+    if workspace is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
     if workspace.status == "stopped":
         return workspace
     if workspace.status in {"expired", "failed"}:
