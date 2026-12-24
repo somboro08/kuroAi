@@ -44,20 +44,37 @@ def read_tool_runs(task_id: UUID, principal: CurrentPrincipal, db: DbSession) ->
 
 
 @router.post("/{task_id}/workspaces", response_model=AgentWorkspaceResponse, status_code=201, summary="Provision an isolated coding workspace")
-def create_workspace(task_id: UUID, data: AgentWorkspaceCreate, principal: CurrentPrincipal, db: DbSession) -> AgentWorkspaceResponse:
+async def create_workspace(task_id: UUID, data: AgentWorkspaceCreate, principal: CurrentPrincipal, db: DbSession) -> AgentWorkspaceResponse:
+    task = get_agent_task(db, principal.user, task_id)
+    if principal.project_id is not None and principal.project_id != task.project_id:
+        from fastapi import HTTPException, status
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent task not found")
+    await enforce_request_limits(principal, task.project_id, db)
     return create_agent_workspace(db, principal.user, task_id, data)
 
 
 @router.get("/{task_id}/workspaces", response_model=list[AgentWorkspaceResponse], summary="List isolated coding workspaces")
 def read_workspaces(task_id: UUID, principal: CurrentPrincipal, db: DbSession) -> list[AgentWorkspaceResponse]:
+    task = get_agent_task(db, principal.user, task_id)
+    if principal.project_id is not None and principal.project_id != task.project_id:
+        from fastapi import HTTPException, status
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent task not found")
     return list_agent_workspaces(db, principal.user, task_id)
 
 
 @router.get("/workspaces/{workspace_id}", response_model=AgentWorkspaceResponse, summary="Inspect an isolated coding workspace")
 def read_workspace(workspace_id: UUID, principal: CurrentPrincipal, db: DbSession) -> AgentWorkspaceResponse:
-    return get_agent_workspace(db, principal.user, workspace_id)
+    workspace = get_agent_workspace(db, principal.user, workspace_id)
+    if principal.project_id is not None and principal.project_id != workspace.project_id:
+        from fastapi import HTTPException, status
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
+    return workspace
 
 
 @router.delete("/workspaces/{workspace_id}", response_model=AgentWorkspaceResponse, summary="Stop an isolated coding workspace")
 def delete_workspace(workspace_id: UUID, principal: CurrentPrincipal, db: DbSession) -> AgentWorkspaceResponse:
+    workspace = get_agent_workspace(db, principal.user, workspace_id)
+    if principal.project_id is not None and principal.project_id != workspace.project_id:
+        from fastapi import HTTPException, status
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
     return stop_agent_workspace(db, principal.user, workspace_id)
