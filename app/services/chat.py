@@ -139,16 +139,16 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
             yield sse({"error": {"message": "AI provider stream failed", "type": "provider_error"}})
         finally:
             try:
+                if request_status == "success" and organization is not None:
+                    actual_amount = actual_chat_cost(db, model_slug, provider_name, input_tokens, output_tokens)
                 record_usage(
                     db, api_key_id=api_key_id, project_id=project_id, model=model_slug, provider=provider_name,
                     input_tokens=input_tokens, output_tokens=output_tokens,
                     latency_ms=int((perf_counter() - started_at) * 1000), status=request_status,
                     agent_task_id=data.agent_task_id, tool_calls_count=len(tool_call_indices),
                 )
-                if request_status == "success" and organization is not None:
-                    actual_amount = actual_chat_cost(db, model_slug, provider_name, input_tokens, output_tokens)
-                    if actual_amount > 0:
-                        debit_wallet(db, organization.id, actual_amount, f"usage_{uuid4().hex}", {"model": model_slug, "provider": provider_name})
+                if request_status == "success" and organization is not None and actual_amount > 0:
+                    debit_wallet(db, organization.id, actual_amount, f"usage_{uuid4().hex}", {"model": model_slug, "provider": provider_name})
             except Exception:
                 db.rollback()
                 logger.exception("Failed to persist streamed usage or wallet debit")
@@ -241,7 +241,7 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
         provider = provider_registry.get_provider(model_slug)
         provider_name = provider.name
         if uses_tools and not provider.supports_tool_calling:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is currently supported only by the OpenAI-compatible adapter")
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The configured provider adapter does not support tool calling")
         try:
             await check_provider_circuit(provider_name)
         except HTTPException as circuit_error:
@@ -281,16 +281,16 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
     finally:
         usage = result.get("usage", {})
         try:
+            if request_status == "success" and project_id is not None:
+                actual_amount = actual_chat_cost(db, model_slug, provider_name, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0)))
             record_usage(
                 db, api_key_id=api_key_id, project_id=project_id, model=model_slug, provider=provider_name,
                 input_tokens=int(usage.get("prompt_tokens", 0)), output_tokens=int(usage.get("completion_tokens", 0)),
                 latency_ms=int((perf_counter() - started_at) * 1000), status=request_status,
                 agent_task_id=data.agent_task_id, tool_calls_count=tool_calls_count,
             )
-            if request_status == "success" and project_id is not None:
-                actual_amount = actual_chat_cost(db, model_slug, provider_name, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0)))
-                if actual_amount > 0:
-                    debit_wallet(db, organization.id, actual_amount, f"usage_{uuid4().hex}", {"model": model_slug, "provider": provider_name})
+            if request_status == "success" and project_id is not None and actual_amount > 0:
+                debit_wallet(db, organization.id, actual_amount, f"usage_{uuid4().hex}", {"model": model_slug, "provider": provider_name})
         except Exception:
             db.rollback()
         if data.agent_task_id is not None and task_reserved_cost > 0:
