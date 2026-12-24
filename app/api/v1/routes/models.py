@@ -22,6 +22,11 @@ def list_models(_: CurrentPrincipal, db: DbSession) -> ModelListResponse:
                 "input_price": model.input_price,
                 "output_price": model.output_price,
                 "pricing_configured": pricing_configured,
+                "supports_chat": model.supports_chat,
+                "supports_streaming": model.supports_streaming,
+                "supports_vision": model.supports_vision,
+                "supports_tools": model.supports_tools,
+                "supports_embeddings": model.supports_embeddings,
             }
             for model, pricing_configured in models
         ],
