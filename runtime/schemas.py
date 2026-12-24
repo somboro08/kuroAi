@@ -1,3 +1,5 @@
+import base64
+from pathlib import PurePosixPath
 from typing import Literal
 from uuid import UUID
 
@@ -54,17 +56,50 @@ class ExecCommandResponse(BaseModel):
     output_limited: bool
 
 
+def validate_workspace_file_path(value: str) -> str:
+    if not value or "\\x00" in value or "\\\\" in value:
+        raise ValueError("Invalid workspace file path")
+    candidate = PurePosixPath(value)
+    if candidate.is_absolute() or any(part in {"", ".", ".."} for part in candidate.parts):
+        raise ValueError("File path must be relative to /workspace")
+    normalized = candidate.as_posix()
+    if normalized in {"", "."}:
+        raise ValueError("A file path is required")
+    return normalized
+
+
 class WorkspaceFileWriteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     path: str = Field(min_length=1, max_length=512)
-    content_base64: str = Field(min_length=1, max_length=262144)
+    content_base64: str = Field(min_length=1, max_length=245760)
+
+    @field_validator("path")
+    @classmethod
+    def valid_path(cls, value: str) -> str:
+        return validate_workspace_file_path(value)
+
+    @field_validator("content_base64")
+    @classmethod
+    def valid_content(cls, value: str) -> str:
+        try:
+            decoded = base64.b64decode(value, validate=True)
+        except (ValueError, TypeError) as exc:
+            raise ValueError("File content must be valid base64") from exc
+        if not decoded or len(decoded) > 180 * 1024:
+            raise ValueError("File content must be between 1 byte and 180 KiB")
+        return value
 
 
 class WorkspaceFileReadRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     path: str = Field(min_length=1, max_length=512)
+
+    @field_validator("path")
+    @classmethod
+    def valid_path(cls, value: str) -> str:
+        return validate_workspace_file_path(value)
 
 
 class WorkspaceFileWriteResponse(BaseModel):
