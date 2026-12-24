@@ -37,12 +37,22 @@ class AdminModelCreate(BaseModel):
     provider: Literal["openai", "anthropic", "gemini"]
     context_window: int = Field(gt=0, le=10_000_000)
     active: bool = True
+    supports_chat: bool | None = None
+    supports_streaming: bool | None = None
+    supports_vision: bool | None = None
+    supports_tools: bool | None = None
+    supports_embeddings: bool | None = None
 
 
 class AdminModelUpdate(BaseModel):
     display_name: str | None = Field(default=None, min_length=2, max_length=150)
     context_window: int | None = Field(default=None, gt=0, le=10_000_000)
     active: bool | None = None
+    supports_chat: bool | None = None
+    supports_streaming: bool | None = None
+    supports_vision: bool | None = None
+    supports_tools: bool | None = None
+    supports_embeddings: bool | None = None
 
 
 class AdminModelItem(BaseModel):
@@ -51,6 +61,11 @@ class AdminModelItem(BaseModel):
     provider: str
     context_window: int
     active: bool
+    supports_chat: bool | None = None
+    supports_streaming: bool | None = None
+    supports_vision: bool | None = None
+    supports_tools: bool | None = None
+    supports_embeddings: bool | None = None
 
 
 class AdminModelList(BaseModel):
