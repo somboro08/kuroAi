@@ -2,6 +2,7 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any
 from app.core.config import get_settings
+from app.providers.keyring import get_provider_api_key
 from app.providers.base import BaseProvider
 from app.providers.errors import ProviderConfigurationError
 from app.providers.errors import ProviderRequestError
@@ -12,9 +13,7 @@ class GeminiProvider(BaseProvider):
 
     def __init__(self) -> None:
         settings = get_settings()
-        if settings.gemini_api_key is None:
-            raise ProviderConfigurationError("GEMINI_API_KEY is not configured")
-        self.api_key = settings.gemini_api_key.get_secret_value()
+        self.api_key = get_provider_api_key("gemini")
         self.base_url = settings.gemini_base_url.rstrip("/")
 
     async def chat(self, model: str, messages: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
