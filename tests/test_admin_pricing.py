@@ -150,3 +150,27 @@ def test_embedding_pricing_requires_input_only_and_catalog_agrees(monkeypatch):
         catalog = list_active_models_with_pricing_status(db)
         assert len(catalog) == 1
         assert catalog[0][1] is True
+
+
+def test_pricing_readiness_matches_chat_and_embedding_billing_rules():
+    from app.models.wallet import PricingRule
+    from app.services.pricing import is_pricing_configured
+
+    chat_rule = PricingRule(
+        model_slug="gpt-5",
+        provider="openai",
+        input_fcfa_per_million=Decimal("100"),
+        output_fcfa_per_million=Decimal("0"),
+        active=True,
+    )
+    embedding_rule = PricingRule(
+        model_slug="text-embedding-3-small",
+        provider="openai",
+        input_fcfa_per_million=Decimal("25"),
+        output_fcfa_per_million=Decimal("0"),
+        active=True,
+    )
+    assert is_pricing_configured("gpt-5", chat_rule) is False
+    assert is_pricing_configured("text-embedding-3-small", embedding_rule) is True
+    embedding_rule.active = False
+    assert is_pricing_configured("text-embedding-3-small", embedding_rule) is False
