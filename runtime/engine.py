@@ -126,7 +126,7 @@ class DockerRuntime:
             raise ValueError("Invalid runtime workspace id")
         if not argv or len(argv) > 128 or any(not isinstance(arg, str) or len(arg) > 4096 or "\x00" in arg for arg in argv):
             raise ValueError("Invalid command arguments")
-        if not cwd.startswith("/workspace") or "\x00" in cwd or any(part == ".." for part in cwd.split("/")):
+        if (cwd != "/workspace" and not cwd.startswith("/workspace/")) or "\x00" in cwd or any(part == ".." for part in cwd.split("/")):
             raise ValueError("Working directory must stay inside /workspace")
         input_bytes = stdin.encode("utf-8")
         if len(input_bytes) > MAX_COMMAND_STDIN_BYTES:
@@ -134,7 +134,7 @@ class DockerRuntime:
         if not 1 <= timeout_seconds <= 120 or not 1024 <= max_output_bytes <= MAX_COMMAND_OUTPUT_BYTES:
             raise ValueError("Command limits are outside the allowed range")
 
-        command = [self.docker_binary, "exec", "-i", "--workdir", cwd, container_id, *argv]
+        command = [self.docker_binary, "exec", "-i", "--workdir", cwd, container_id, "timeout", "-s", "KILL", "-k", "1s", f"{timeout_seconds}s", *argv]
         started = time.monotonic()
         try:
             process = subprocess.Popen(
@@ -168,7 +168,7 @@ class DockerRuntime:
                 process.stdin.close()
 
             while selector.get_map():
-                remaining = timeout_seconds - (time.monotonic() - started)
+                remaining = timeout_seconds + 3 - (time.monotonic() - started)
                 if remaining <= 0:
                     timed_out = True
                     process.kill()
@@ -219,7 +219,7 @@ class DockerRuntime:
                     process.kill()
                     process.wait()
             else:
-                remaining = max(0.1, timeout_seconds - (time.monotonic() - started))
+                remaining = max(0.1, timeout_seconds + 3 - (time.monotonic() - started))
                 try:
                     process.wait(timeout=remaining)
                 except subprocess.TimeoutExpired:
