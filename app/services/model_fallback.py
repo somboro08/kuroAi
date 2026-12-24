@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.models.ai_model import AIModel
 from app.services.wallet import require_pricing_rule
+from app.providers.errors import ProviderError
+from app.providers.registry import provider_name_for_model
 
 
 def resolve_fallback_model(
@@ -33,6 +35,11 @@ def resolve_fallback_model(
     model = db.get(AIModel, fallback_slug)
     if model is None or not model.active or model.supports_chat is not True:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Configured fallback is not an active, verified chat model")
+    try:
+        if provider_name_for_model(model.slug) != model.provider:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Configured fallback provider does not match its model identifier")
+    except ProviderError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Configured fallback has no compatible provider adapter") from exc
     if stream and model.supports_streaming is not True:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Configured fallback does not have verified streaming support")
     if tools and model.supports_tools is not True:
