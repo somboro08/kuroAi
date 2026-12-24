@@ -117,7 +117,7 @@ def reserve_wallet_funds(
         amount_fcfa=amount_fcfa,
         status="pending",
         metadata_json=metadata or {},
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
     )
     db.add(reservation)
     db.commit()
@@ -254,7 +254,24 @@ def actual_chat_cost(db: Session, model_slug: str, provider: str, input_tokens: 
 
 
 def summarize_wallet(db: Session, organization_id: UUID) -> dict:
-    wallet = get_or_create_wallet(db, organization_id)
+    wallet = _locked_wallet(db, organization_id)
+    expired = list(db.scalars(
+        select(WalletReservation)
+        .where(
+            WalletReservation.wallet_id == wallet.id,
+            WalletReservation.status == "pending",
+            WalletReservation.expires_at <= func.now(),
+        )
+        .with_for_update()
+    ).all())
+    if expired:
+        released_total = sum((item.amount_fcfa for item in expired), Decimal("0"))
+        wallet.reserved_fcfa = max(Decimal("0"), wallet.reserved_fcfa - released_total)
+        for item in expired:
+            item.status = "expired"
+            item.settled_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(wallet)
     totals = db.execute(
         select(
             func.coalesce(func.sum(case(( (Transaction.type == "deposit") & (Transaction.status == "success"), Transaction.amount_fcfa), else_=0)), 0).label("deposits"),
