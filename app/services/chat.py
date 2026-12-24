@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRequest, api_key_id=None, authenticated_project_id=None) -> AsyncIterator[str]:
     project_id = data.project_id or authenticated_project_id
+    if project_id is None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A project is required for usage tracking and wallet billing")
     if data.project_id is not None and authenticated_project_id is not None and data.project_id != authenticated_project_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="API key is scoped to another project")
     if project_id is not None and db.scalar(select(Project).join(Organization).where(Project.id == project_id, Organization.owner_id == user.id)) is None:
