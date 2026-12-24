@@ -19,6 +19,7 @@ export type AdminPricingItem = {
   display_name: string;
   provider: string;
   model_active: boolean;
+  billing_mode: "chat" | "embedding";
   input_fcfa_per_million: string | number | null;
   output_fcfa_per_million: string | number | null;
   rule_active: boolean;
