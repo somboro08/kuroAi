@@ -22,6 +22,10 @@ class Wallet(Base):
 
     transactions: Mapped[list["Transaction"]] = relationship(back_populates="wallet", cascade="all, delete-orphan")
 
+    @property
+    def available_fcfa(self) -> Decimal:
+        return max(Decimal("0"), self.balance_fcfa - self.reserved_fcfa)
+
 
 class Transaction(Base):
     __tablename__ = "transactions"
