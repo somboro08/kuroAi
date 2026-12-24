@@ -7,7 +7,7 @@ from app.models.wallet import PricingRule
 from app.schemas.admin import AdminAccessResponse, AdminModelCreate, AdminModelItem, AdminModelList, AdminModelUpdate, AdminPricingItem, AdminPricingList, PricingRuleUpdate
 from app.services.pricing import is_pricing_configured, pricing_mode_for_model
 from app.providers.errors import ProviderError
-from app.providers.registry import provider_name_for_model, provider_registry
+from app.providers.registry import provider_name_for_model
 
 router = APIRouter(prefix="/admin", tags=["platform administration"])
 
@@ -90,7 +90,6 @@ def _model_item(model: AIModel) -> AdminModelItem:
 def _validate_model_provider(slug: str, provider: str) -> None:
     try:
         resolved = provider_name_for_model(slug)
-        provider_registry.get_provider(slug)
     except ProviderError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Model identifier is not supported by the current provider adapters") from exc
     if resolved != provider:
