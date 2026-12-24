@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, ROUND_UP
 from datetime import datetime, timedelta, timezone
 from math import ceil
 from uuid import UUID, uuid4
@@ -82,6 +82,7 @@ def reserve_wallet_funds(
     """Atomically reserve spendable funds before making an upstream provider call."""
     if amount_fcfa <= 0:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Reservation amount must be greater than zero")
+    amount_fcfa = amount_fcfa.quantize(Decimal("0.000001"), rounding=ROUND_UP)
     wallet = _locked_wallet(db, organization_id)
     existing = db.scalar(select(WalletReservation).where(WalletReservation.reference == reference))
     if existing is not None:
@@ -134,6 +135,8 @@ def settle_wallet_reservation(
     """Release a reservation and debit the actual cost without consuming other holds."""
     if actual_amount_fcfa < 0:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Settlement amount cannot be negative")
+    if actual_amount_fcfa > 0:
+        actual_amount_fcfa = actual_amount_fcfa.quantize(Decimal("0.000001"), rounding=ROUND_UP)
     reservation = db.scalar(
         select(WalletReservation).where(WalletReservation.reference == reference)
     )
