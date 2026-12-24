@@ -25,6 +25,19 @@ class Settings(BaseSettings):
     frontend_url: str = "http://localhost:3000"
     mobile_money_webhook_secret: SecretStr | None = None
     admin_emails: str = ""
+    rate_limit_enabled: bool = False
+    rate_limit_window_seconds: int = 60
+    rate_limit_global_per_window: int = 10000
+    rate_limit_user_per_window: int = 120
+    rate_limit_project_per_window: int = 60
+    rate_limit_api_key_per_window: int = 60
+    provider_max_retries: int = 2
+    provider_retry_base_seconds: float = 0.25
+    provider_timeout_seconds: float = 60.0
+    circuit_breaker_enabled: bool = True
+    circuit_breaker_failure_threshold: int = 5
+    circuit_breaker_failure_window_seconds: int = 30
+    circuit_breaker_open_seconds: int = 20
 
 @lru_cache
 def get_settings() -> Settings:
