@@ -310,7 +310,10 @@ def heartbeat_agent_workspace(db: Session, user, workspace_id: UUID) -> AgentWor
     now = datetime.now(timezone.utc)
     if workspace.status != "ready" or not workspace.runtime_id or task is None or task.status != "active":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent workspace is not active")
-    if workspace.expires_at <= now:
+    expires_at = workspace.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at <= now:
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="Agent workspace has expired")
     workspace.last_activity_at = now
     workspace.expires_at = now + timedelta(seconds=workspace.idle_timeout_seconds)
