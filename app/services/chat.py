@@ -20,6 +20,7 @@ from app.services.usage import record_usage
 from app.services.resilience import check_provider_circuit, record_provider_failure, record_provider_success
 from app.services.agent_tasks import reserve_agent_task_iteration, settle_agent_task_iteration
 from app.services.model_routing import resolve_chat_model
+from app.services.model_fallback import resolve_fallback_model
 from app.services.provider_concurrency import provider_concurrency_slot
 from app.services.wallet import actual_chat_cost, debit_wallet, estimate_chat_cost, get_or_create_wallet, resolve_organization
 
@@ -165,6 +166,7 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
     if project_id is not None and db.scalar(select(Project).join(Organization).where(Project.id == project_id, Organization.owner_id == user.id)) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
     model_slug = resolve_chat_model(db, data.model, data.messages, data.tools, data.stream)
+    fallback_slug = resolve_fallback_model(db, model_slug, data.tools, data.stream)
     catalog_model = db.get(AIModel, model_slug)
     if catalog_model is not None and not catalog_model.active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model is not active in the catalog")
@@ -182,6 +184,11 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
         organization = resolve_organization(db, user, project_id)
         wallet = get_or_create_wallet(db, organization.id)
         estimated_cost = estimate_chat_cost(db, model_slug, provider_name, [(message.content or "") for message in data.messages], data.max_tokens)
+        fallback_estimated_cost = estimated_cost
+        if fallback_slug is not None:
+            fallback_provider_name = provider_name_for_model(fallback_slug)
+            fallback_estimated_cost = estimate_chat_cost(db, fallback_slug, fallback_provider_name, [(message.content or "") for message in data.messages], data.max_tokens)
+        estimated_cost = max(estimated_cost, fallback_estimated_cost)
         if wallet.balance_fcfa < estimated_cost:
             raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
     task_reserved_cost = Decimal("0")
@@ -197,9 +204,32 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
         provider_name = provider.name
         if data.tools and provider_name != "openai":
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is currently supported only by the OpenAI-compatible adapter")
-        await check_provider_circuit(provider_name)
-        async with provider_concurrency_slot(provider_name):
-            result = await provider.chat(model=model_slug, messages=[message.model_dump(exclude_none=True) for message in data.messages], temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)
+        try:
+            await check_provider_circuit(provider_name)
+        except HTTPException as circuit_error:
+            if circuit_error.status_code != status.HTTP_503_SERVICE_UNAVAILABLE or fallback_slug is None:
+                raise
+            model_slug = fallback_slug
+            provider = provider_registry.get_provider(model_slug)
+            provider_name = provider.name
+            await check_provider_circuit(provider_name)
+
+        try:
+            async with provider_concurrency_slot(provider_name):
+                result = await provider.chat(model=model_slug, messages=[message.model_dump(exclude_none=True) for message in data.messages], temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)
+        except ProviderRequestError as primary_error:
+            await record_provider_failure(provider_name, primary_error)
+            retryable = primary_error.status_code is None or primary_error.status_code == 429 or primary_error.status_code >= 500
+            if fallback_slug is None or not retryable or model_slug == fallback_slug:
+                raise
+            model_slug = fallback_slug
+            provider = provider_registry.get_provider(model_slug)
+            provider_name = provider.name
+            if data.tools and provider_name != "openai":
+                raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Configured fallback does not support the requested tool protocol")
+            await check_provider_circuit(provider_name)
+            async with provider_concurrency_slot(provider_name):
+                result = await provider.chat(model=model_slug, messages=[message.model_dump(exclude_none=True) for message in data.messages], temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)
         request_status = "success"
         tool_calls_count = len(((result.get("choices") or [{}])[0].get("message") or {}).get("tool_calls") or [])
         await record_provider_success(provider_name)
