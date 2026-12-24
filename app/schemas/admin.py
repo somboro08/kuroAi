@@ -39,9 +39,9 @@ class AdminModelCreate(BaseModel):
     active: bool = False
     supports_chat: bool | None = None
     supports_streaming: bool | None = None
-    supports_vision: bool | None = None
+    supports_vision: bool | None = False
     supports_tools: bool | None = None
-    supports_embeddings: bool | None = None
+    supports_embeddings: bool | None = False
 
 
 class AdminModelUpdate(BaseModel):
