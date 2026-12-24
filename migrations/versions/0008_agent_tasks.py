@@ -36,6 +36,7 @@ def upgrade() -> None:
 
     op.add_column("usage_logs", sa.Column("agent_task_id", sa.Uuid(), nullable=True))
     op.add_column("usage_logs", sa.Column("tool_calls_count", sa.Integer(), nullable=False, server_default="0"))
+    op.add_column("usage_logs", sa.Column("cache_hit", sa.Boolean(), nullable=False, server_default=sa.false()))
     op.create_index("ix_usage_logs_agent_task_id", "usage_logs", ["agent_task_id"])
     op.create_foreign_key(
         "fk_usage_logs_agent_task_id_agent_tasks",
@@ -50,6 +51,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_constraint("fk_usage_logs_agent_task_id_agent_tasks", "usage_logs", type_="foreignkey")
     op.drop_index("ix_usage_logs_agent_task_id", table_name="usage_logs")
+    op.drop_column("usage_logs", "cache_hit")
     op.drop_column("usage_logs", "tool_calls_count")
     op.drop_column("usage_logs", "agent_task_id")
     op.drop_index("ix_agent_tasks_status", table_name="agent_tasks")
