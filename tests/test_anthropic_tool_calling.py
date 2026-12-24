@@ -14,7 +14,7 @@ def test_anthropic_converts_openai_tool_messages_and_system_prompt():
         {"role": "assistant", "content": None, "tool_calls": [{
             "id": "call_1",
             "type": "function",
-            "function": {"name": "read_file", "arguments": "{\\"path\\":\\"README.md\\"}"},
+            "function": {"name": "read_file", "arguments": '{"path":"README.md"}'},
         }]},
         {"role": "tool", "tool_call_id": "call_1", "content": "file contents"},
     ])
