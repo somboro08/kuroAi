@@ -75,7 +75,7 @@ export default function Home() {
           <h1 className="max-w-[760px] text-[32px] font-normal leading-[1.18]">KuroAI, une API pour vos modèles d’intelligence artificielle.</h1>
           <p className="mt-5 max-w-2xl text-base leading-7 text-muted">Intégrez plusieurs fournisseurs derrière un contrat simple. Gérez vos clés, vos projets et votre consommation depuis un seul espace.</p>
           <div className="mt-7 flex flex-wrap items-center gap-3">
-            <Link href="/register" className="inline-flex h-10 items-center gap-2 rounded-md bg-accent px-4 text-[13px] font-medium text-white hover:bg-[#e63500]">Commencer gratuitement<ArrowRight size={15} /></Link>
+            <Link href="/register" className="inline-flex h-10 items-center gap-2 rounded-md bg-accent px-4 text-[13px] font-medium text-white hover:bg-[#e63500]">Créer un compte<ArrowRight size={15} /></Link>
             <a href={docsUrl} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center gap-2 rounded-md border border-line bg-white px-4 text-[13px] font-medium hover:bg-secondary">Voir l’API<ChevronRight size={15} /></a>
           </div>
         </div>
@@ -127,7 +127,7 @@ export default function Home() {
 
       <section id="tarifs" className="mx-auto max-w-7xl px-5 py-16 lg:px-8 lg:py-20">
         <div className="grid gap-8 md:grid-cols-[1fr_1fr] md:items-center">
-          <div><p className="text-xs font-medium text-accent">Facturation</p><h2 className="mt-2 text-[28px] font-normal">Un portefeuille prépayé en FCFA.</h2><p className="mt-3 max-w-lg text-sm leading-6 text-muted">Les appels associés à un projet sont facturés selon les règles de prix actives du catalogue. Le solde est consultable dans le dashboard.</p></div>
+          <div><p className="text-xs font-medium text-accent">Facturation</p><h2 className="mt-2 text-[28px] font-normal">Un portefeuille prépayé en FCFA.</h2><p className="mt-3 max-w-lg text-sm leading-6 text-muted">Les appels associés à un projet sont facturés selon les règles de prix actives du catalogue. Les tarifs sont définis côté serveur en FCFA par million de tokens ; aucun prix n’est inventé ou appliqué par défaut.</p></div>
           <div className="border-l-2 border-accent pl-5"><p className="text-sm font-medium">Paiement mobile</p><p className="mt-2 text-sm leading-6 text-muted">L’initiation de recharge est simulée pour le moment. Les intégrations de paiement et la confirmation opérateur restent à finaliser.</p></div>
         </div>
       </section>
