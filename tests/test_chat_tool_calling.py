@@ -45,7 +45,7 @@ def test_openai_stream_normalizes_tool_call_deltas(monkeypatch):
                         "index": 0,
                         "id": "call_123",
                         "type": "function",
-                        "function": {"name": "read_file", "arguments": "{\\"path\\":\\"README.md\\"}"},
+                        "function": {"name": "read_file", "arguments": '{"path":"README.md"}'},
                     }]},
                     "finish_reason": None,
                 }],
