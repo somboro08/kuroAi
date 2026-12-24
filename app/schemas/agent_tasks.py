@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -27,5 +28,5 @@ class AgentTaskResponse(BaseModel):
     max_iterations: int
     iteration_count: int
     status: str
-    created_at: object
-    updated_at: object
+    created_at: datetime
+    updated_at: datetime
