@@ -239,3 +239,74 @@ def test_runtime_exec_rejects_invalid_workspace_id():
         headers={"Authorization": "Bearer runtime-secret"},
     )
     assert response.status_code == 404
+
+
+def test_docker_exec_uses_argv_without_host_shell_and_caps_output(monkeypatch):
+    import subprocess
+    import sys
+
+    from runtime.engine import DockerRuntime
+
+    real_popen = subprocess.Popen
+    observed = []
+
+    def fake_popen(command, **kwargs):
+        observed.append(command)
+        return real_popen(
+            [sys.executable, "-c", "print('ok')"],
+            **kwargs,
+        )
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    runtime = DockerRuntime({})
+    result = runtime.exec_command(
+        "e" * 64,
+        ["python", "-c", "print('not run on host')"],
+        timeout_seconds=5,
+    )
+    assert result["exit_code"] == 0
+    assert result["stdout"].strip() == "ok"
+    assert observed[0][:4] == ["docker", "exec", "-i", "--workdir"]
+    assert observed[0][-3:] == ["python", "-c", "print('not run on host')"]
+
+
+def test_docker_exec_enforces_timeout(monkeypatch):
+    import subprocess
+    import sys
+
+    from runtime.engine import DockerRuntime
+
+    real_popen = subprocess.Popen
+
+    def fake_popen(command, **kwargs):
+        return real_popen([sys.executable, "-c", "import time; time.sleep(5)"], **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    result = DockerRuntime({}).exec_command(
+        "e" * 64,
+        ["sleep", "5"],
+        timeout_seconds=1,
+    )
+    assert result["timed_out"] is True
+
+
+def test_docker_exec_enforces_output_limit(monkeypatch):
+    import subprocess
+    import sys
+
+    from runtime.engine import DockerRuntime
+
+    real_popen = subprocess.Popen
+
+    def fake_popen(command, **kwargs):
+        return real_popen([sys.executable, "-c", "print('x' * 5000)"], **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    result = DockerRuntime({}).exec_command(
+        "e" * 64,
+        ["python", "-c", "print('x')"],
+        timeout_seconds=5,
+        max_output_bytes=1024,
+    )
+    assert result["output_limited"] is True
+    assert len(result["stdout"].encode()) + len(result["stderr"].encode()) <= 1024
