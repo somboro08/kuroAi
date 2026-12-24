@@ -9,6 +9,10 @@ import { Card, EmptyState, ErrorState, LoadingSkeleton, PageHeader, StatusBadge,
 
 type Draft = { input: string; output: string; active: boolean };
 
+function isValidAmount(value: string): boolean {
+  return /^(?:\\d{1,12})(?:\\.\\d{1,6})?$/.test(value.trim());
+}
+
 function toDraft(item: AdminPricingItem): Draft {
   return {
     input: item.input_fcfa_per_million == null ? "" : String(item.input_fcfa_per_million),
@@ -104,7 +108,7 @@ export default function AdminPricingPage() {
               {mutation.isError && <p role="alert" className="mt-3 text-xs text-danger">{mutation.error.message || "Échec de l’enregistrement."}</p>}
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <p className="text-[11px] text-muted">La règle concerne {item.model_slug} chez {item.provider}.</p>
-                <button type="button" disabled={mutation.isPending || !draft.input.trim() || (item.billing_mode === "chat" && !draft.output.trim()) || Number(draft.input) < 0 || Number(draft.output) < 0 || !Number.isFinite(Number(draft.input)) || !Number.isFinite(Number(draft.output))} onClick={() => mutation.mutate({ slug: item.model_slug, billingMode: item.billing_mode, draft })} className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3.5 text-xs font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">{mutation.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}Enregistrer les tarifs</button>
+                <button type="button" disabled={mutation.isPending || !isValidAmount(draft.input) || (item.billing_mode === "chat" && !isValidAmount(draft.output)) || (draft.output.trim() !== "" && !isValidAmount(draft.output))} onClick={() => mutation.mutate({ slug: item.model_slug, billingMode: item.billing_mode, draft })} className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3.5 text-xs font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">{mutation.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}Enregistrer les tarifs</button>
               </div>
             </div>}
           </div>;
