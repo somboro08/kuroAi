@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from app.providers import openai as openai_module
+from app.providers import keyring, openai as openai_module
 from app.providers.openai import OpenAIProvider
 from app.schemas.chat import ChatCompletionRequest
 
@@ -58,7 +58,10 @@ def test_openai_stream_normalizes_tool_call_deltas(monkeypatch):
         openai_base_url="https://api.openai.com/v1",
     ))
     monkeypatch.setattr(openai_module, "post_sse", fake_post_sse)
-    monkeypatch.setattr(openai_module, "get_provider_api_key", lambda provider: "test-key")
+    monkeypatch.setattr(keyring, "get_settings", lambda: SimpleNamespace(
+        openai_api_keys="",
+        openai_api_key=SecretStr("test-key"),
+    ))
 
     async def run():
         provider = OpenAIProvider()
