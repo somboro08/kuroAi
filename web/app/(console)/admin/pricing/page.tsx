@@ -51,6 +51,7 @@ export default function AdminPricingPage() {
   if (!access.data?.is_admin) return <><PageHeader eyebrow="Administration" title="Accès restreint" description="Cette section est réservée aux administrateurs de la plateforme." /><Card><EmptyState icon={ShieldCheck} title="Droits insuffisants" detail="Votre compte n’est pas autorisé à gérer les tarifs de la plateforme." /></Card></>;
   if (pricing.isLoading) return <><PageHeader eyebrow="Administration" title="Tarification" description="Gestion centralisée des tarifs modèles." /><LoadingSkeleton rows={5} variant="table" /></>;
   if (pricing.isError) return <ErrorState message={pricing.error.message || "Impossible de charger les règles tarifaires."} onRetry={() => void pricing.refetch()} />;
+  if (!pricing.data) return <ErrorState message="Aucune donnée de tarification reçue." onRetry={() => void pricing.refetch()} />;
 
   const configured = pricing.data.items.filter(item => item.pricing_configured).length;
   const activeCount = pricing.data.items.filter(item => item.model_active).length;
