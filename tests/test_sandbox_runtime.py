@@ -117,6 +117,7 @@ def test_docker_runtime_always_requests_gvisor_without_shell_interpolation(monke
     from runtime.schemas import WorkspaceResources
 
     calls = []
+    workspace_id = uuid4()
 
     def fake_run(args, **kwargs):
         calls.append((args, kwargs))
@@ -136,13 +137,13 @@ def test_docker_runtime_always_requests_gvisor_without_shell_interpolation(monke
         "go": "registry.example/go@sha256:" + "c" * 64,
     })
     container_id = runtime.create(
-        uuid4(),
+        workspace_id,
         "python",
         900,
         WorkspaceResources(cpu=1, memory_mb=512, disk_mb=512),
     )
 
-    create_args = calls[1][0]
+    create_args = next(args for args, _ in calls if len(args) > 1 and args[1] == "create")
     assert container_id == "c" * 64
     assert "--runtime=runsc" in create_args
     assert "--network" in create_args and create_args[create_args.index("--network") + 1] == "none"
