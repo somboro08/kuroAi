@@ -25,6 +25,7 @@ class AgentTaskResponse(BaseModel):
     max_budget_fcfa: Decimal
     spent_fcfa: Decimal
     reserved_fcfa: Decimal
+    tool_cost_fcfa: Decimal
     max_iterations: int
     iteration_count: int
     status: str
