@@ -9,5 +9,5 @@ router = APIRouter(prefix="/embeddings", tags=["embeddings"])
 
 @router.post("", response_model=EmbeddingsResponse, summary="Create billable embeddings")
 async def embeddings(data: EmbeddingsRequest, principal: CurrentPrincipal, db: DbSession) -> EmbeddingsResponse:
-    await enforce_request_limits(principal, data.project_id)
+    await enforce_request_limits(principal, data.project_id, db)
     return await create_embeddings(db, principal, data)
