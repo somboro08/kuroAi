@@ -29,3 +29,29 @@ class AdminPricingList(BaseModel):
 
 class AdminAccessResponse(BaseModel):
     is_admin: bool
+
+
+class AdminModelCreate(BaseModel):
+    slug: str = Field(min_length=3, max_length=100, pattern=r"^[a-z0-9][a-z0-9._-]*$")
+    display_name: str = Field(min_length=2, max_length=150)
+    provider: Literal["openai", "anthropic", "gemini"]
+    context_window: int = Field(gt=0, le=10_000_000)
+    active: bool = True
+
+
+class AdminModelUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=2, max_length=150)
+    context_window: int | None = Field(default=None, gt=0, le=10_000_000)
+    active: bool | None = None
+
+
+class AdminModelItem(BaseModel):
+    slug: str
+    display_name: str
+    provider: str
+    context_window: int
+    active: bool
+
+
+class AdminModelList(BaseModel):
+    items: list[AdminModelItem]
