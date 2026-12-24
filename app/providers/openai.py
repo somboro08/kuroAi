@@ -4,7 +4,7 @@ from typing import Any
 from app.core.config import get_settings
 from app.providers.keyring import get_provider_api_key
 from app.providers.base import BaseProvider
-from app.providers.errors import ProviderConfigurationError, ProviderRequestError
+from app.providers.errors import ProviderRequestError
 from app.providers.http import post_json, post_sse
 
 class OpenAIProvider(BaseProvider):
