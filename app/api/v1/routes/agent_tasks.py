@@ -25,6 +25,7 @@ from app.services.agent_workspaces import (
     execute_agent_workspace_command,
     read_agent_workspace_file,
     write_agent_workspace_file,
+    heartbeat_agent_workspace,
 )
 
 router = APIRouter(prefix="/agent-tasks", tags=["agent tasks"])
