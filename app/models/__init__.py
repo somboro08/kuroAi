@@ -6,6 +6,6 @@ from app.models.agent_tool_run import AgentToolRun
 from app.models.chat_job import ChatJob
 from app.models.ai_model import AIModel
 from app.models.usage import UsageLog
-from app.models.wallet import PricingRule, Transaction, Wallet
+from app.models.wallet import PricingRule, Transaction, Wallet, WalletReservation
 
-__all__ = ["AgentTask", "AgentToolRun", "ChatJob", "AIModel", "ApiKey", "Organization", "PricingRule", "Project", "Transaction", "UsageLog", "User", "Wallet"]
+__all__ = ["AgentTask", "AgentToolRun", "ChatJob", "AIModel", "ApiKey", "Organization", "PricingRule", "Project", "Transaction", "UsageLog", "User", "Wallet", "WalletReservation"]
