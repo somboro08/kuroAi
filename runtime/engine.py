@@ -160,7 +160,7 @@ class DockerRuntime:
         try:
             for stream, (event, _) in streams.items():
                 os.set_blocking(stream.fileno(), False)
-                selector.register(stream, event)
+                selector.register(stream, event, data=(event, streams[stream][1]))
             os.set_blocking(process.stdin.fileno(), False)
             if input_bytes:
                 selector.register(process.stdin, selectors.EVENT_WRITE)
