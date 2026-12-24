@@ -1,5 +1,6 @@
 """Docker Engine adapter. Every workload is forced through gVisor; no runc fallback exists."""
 import json
+import re
 import subprocess
 import time
 from uuid import UUID
@@ -11,6 +12,9 @@ class RuntimeUnavailable(Exception):
 
 class RuntimeConflict(Exception):
     pass
+
+
+IMAGE_DIGEST_RE = re.compile(r"^.+@sha256:[0-9a-f]{64}$")
 
 
 class DockerRuntime:
@@ -39,7 +43,7 @@ class DockerRuntime:
     def check_ready(self) -> bool:
         if set(self.images) != {"python", "node", "go"}:
             return False
-        if any("@sha256:" not in image for image in self.images.values()):
+        if any(not IMAGE_DIGEST_RE.fullmatch(image) for image in self.images.values()):
             return False
         try:
             runtimes = json.loads(self._run("info", "--format", "{{json .Runtimes}}"))
@@ -51,7 +55,7 @@ class DockerRuntime:
         if not self.check_ready():
             raise RuntimeUnavailable("gVisor runsc or immutable workspace images are not configured")
         image = self.images.get(template)
-        if not image or "@sha256:" not in image:
+        if not image or not IMAGE_DIGEST_RE.fullmatch(image):
             raise RuntimeUnavailable("A digest-pinned image is required for this template")
 
         name = f"kuroai-ws-{workspace_id.hex}"
