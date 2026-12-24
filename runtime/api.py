@@ -9,7 +9,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 
-from runtime.engine import DockerRuntime, RuntimeConflict, RuntimeExecutionError, RuntimeUnavailable
+from runtime.engine import DockerRuntime, RuntimeConflict, RuntimeExecutionError, RuntimeNotFound, RuntimeUnavailable
 from runtime.schemas import CreateWorkspaceRequest, ExecCommandRequest, ExecCommandResponse, WorkspaceFileReadRequest, WorkspaceFileReadResponse, WorkspaceFileWriteRequest, WorkspaceFileWriteResponse, WorkspaceResponse
 
 logger = logging.getLogger(__name__)
@@ -100,6 +100,8 @@ def create_app(*, engine=None, token: str | None = None) -> FastAPI:
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeNotFound as exc:
+            raise HTTPException(status_code=404, detail="Workspace not found") from exc
         except RuntimeUnavailable as exc:
             logger.warning("Workspace command execution failed: %s", exc)
             raise HTTPException(status_code=503, detail="Workspace command could not be executed") from exc
@@ -120,6 +122,8 @@ def create_app(*, engine=None, token: str | None = None) -> FastAPI:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except RuntimeExecutionError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeNotFound as exc:
+            raise HTTPException(status_code=404, detail="Workspace not found") from exc
         except RuntimeUnavailable as exc:
             logger.warning("Workspace file write failed: %s", exc)
             raise HTTPException(status_code=503, detail="Workspace file could not be written") from exc
@@ -138,6 +142,8 @@ def create_app(*, engine=None, token: str | None = None) -> FastAPI:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except RuntimeExecutionError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeNotFound as exc:
+            raise HTTPException(status_code=404, detail="Workspace not found") from exc
         except RuntimeUnavailable as exc:
             logger.warning("Workspace file read failed: %s", exc)
             raise HTTPException(status_code=503, detail="Workspace file could not be read") from exc
@@ -148,6 +154,8 @@ def create_app(*, engine=None, token: str | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Workspace not found")
         try:
             runtime_engine.delete(runtime_id)
+        except RuntimeNotFound as exc:
+            raise HTTPException(status_code=404, detail="Workspace not found") from exc
         except RuntimeUnavailable as exc:
             logger.warning("Workspace deletion failed: %s", exc)
             raise HTTPException(status_code=503, detail="Workspace could not be stopped") from exc
