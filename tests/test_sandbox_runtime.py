@@ -313,3 +313,68 @@ def test_docker_exec_enforces_output_limit(monkeypatch):
     )
     assert result["output_limited"] is True
     assert len(result["stdout"].encode()) + len(result["stderr"].encode()) <= 1024
+
+
+def test_runtime_file_transfer_is_authenticated_and_binary_safe():
+    import base64
+
+    class FileRuntime(FakeRuntime):
+        def __init__(self):
+            super().__init__()
+            self.writes = []
+
+        def write_file(self, runtime_id, path, content_base64):
+            raw = base64.b64decode(content_base64)
+            self.writes.append((runtime_id, path, raw))
+            return {"path": path, "size_bytes": len(raw)}
+
+        def read_file(self, runtime_id, path):
+            raw = b"hello\\x00world"
+            return {
+                "path": path,
+                "content_base64": base64.b64encode(raw).decode("ascii"),
+                "size_bytes": len(raw),
+            }
+
+    runtime = FileRuntime()
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    url = f"/v1/workspaces/{'f' * 64}"
+    data = b"source\\x00code"
+    encoded = base64.b64encode(data).decode("ascii")
+    denied = client.post(f"{url}/files/write", json={"path": "src/main.bin", "content_base64": encoded})
+    written = client.post(
+        f"{url}/files/write",
+        json={"path": "src/main.bin", "content_base64": encoded},
+        headers={"Authorization": "Bearer runtime-secret"},
+    )
+    read = client.post(
+        f"{url}/files/read",
+        json={"path": "src/main.bin"},
+        headers={"Authorization": "Bearer runtime-secret"},
+    )
+    assert denied.status_code == 401
+    assert written.status_code == 200
+    assert runtime.writes[0][2] == data
+    assert read.status_code == 200
+    assert base64.b64decode(read.json()["content_base64"]) == b"hello\\x00world"
+
+
+def test_runtime_file_transfer_rejects_traversal_and_invalid_base64():
+    runtime = FakeRuntime()
+    runtime.write_file = lambda *args: {}
+    runtime.read_file = lambda *args: {}
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    headers = {"Authorization": "Bearer runtime-secret"}
+    url = f"/v1/workspaces/{'f' * 64}"
+    traversal = client.post(
+        f"{url}/files/write",
+        json={"path": "../outside.txt", "content_base64": "aGk="},
+        headers=headers,
+    )
+    invalid = client.post(
+        f"{url}/files/write",
+        json={"path": "file.txt", "content_base64": "%%%"},
+        headers=headers,
+    )
+    assert traversal.status_code == 422
+    assert invalid.status_code == 422
