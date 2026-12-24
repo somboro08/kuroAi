@@ -4,7 +4,6 @@ from typing import Union
 
 from alembic import op
 import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
 
 revision: str = "0008_agent_tasks"
 down_revision: Union[str, None] = "0007_model_capabilities"
