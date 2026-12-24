@@ -36,7 +36,7 @@ class AdminModelCreate(BaseModel):
     display_name: str = Field(min_length=2, max_length=150)
     provider: Literal["openai", "anthropic", "gemini"]
     context_window: int = Field(gt=0, le=10_000_000)
-    active: bool = True
+    active: bool = False
     supports_chat: bool | None = None
     supports_streaming: bool | None = None
     supports_vision: bool | None = None
