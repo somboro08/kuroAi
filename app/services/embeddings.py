@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import RequestPrincipal
 from app.models.auth import Organization, Project
-from app.models.ai_model import AIModel
+from app.services.model_capabilities import require_active_catalog_model, require_model_capability
 from app.providers.errors import ProviderConfigurationError, ProviderError, ProviderRequestError
 from app.providers.registry import provider_registry
 from app.schemas.embeddings import EmbeddingsRequest
@@ -43,11 +43,8 @@ async def create_embeddings(db: Session, principal: RequestPrincipal, data: Embe
     ) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
 
-    catalog_model = db.get(AIModel, data.model)
-    if catalog_model is not None and not catalog_model.active:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model is not active in the catalog")
-    if catalog_model is not None and catalog_model.supports_embeddings is not True:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Embedding support is not verified for this model in the catalog")
+    catalog_model = require_active_catalog_model(db, data.model)
+    require_model_capability(catalog_model, "supports_embeddings")
 
     try:
         provider = provider_registry.get_provider(data.model)
