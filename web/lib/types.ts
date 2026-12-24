@@ -1,5 +1,5 @@
-export type Wallet = { id: string; organization_id: string; balance_fcfa: string | number; currency: string; created_at: string };
-export type WalletActivitySummary = { balance_fcfa: string | number; total_deposits_fcfa: string | number; total_usage_fcfa: string | number; pending_deposits_fcfa: string | number; transaction_count: number };
+export type Wallet = { id: string; organization_id: string; balance_fcfa: string | number; reserved_fcfa: string | number; available_fcfa: string | number; currency: string; created_at: string };
+export type WalletActivitySummary = { balance_fcfa: string | number; reserved_fcfa: string | number; available_fcfa: string | number; total_deposits_fcfa: string | number; total_usage_fcfa: string | number; pending_deposits_fcfa: string | number; transaction_count: number };
 export type UsageBreakdown = { request_count: number; total_tokens: number; provider_cost: string | number; customer_price: string | number; average_latency_ms: number };
 export type UsageSummary = UsageBreakdown & { by_model: Record<string, UsageBreakdown>; by_provider: Record<string, UsageBreakdown> };
 export type UsageLog = { id: string; api_key_id: string | null; project_id: string | null; agent_task_id: string | null; model: string; provider: string; input_tokens: number; output_tokens: number; total_tokens: number; latency_ms: number; provider_cost: string | number; customer_price: string | number; status: string; tool_calls_count: number; cache_hit: boolean; created_at: string };
