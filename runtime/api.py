@@ -28,28 +28,7 @@ def create_app(*, engine=None, token: str | None = None) -> FastAPI:
     runtime_engine = engine or DockerRuntime(_configured_images())
     runtime_token = token if token is not None else os.getenv("RUNTIME_API_TOKEN", "")
 
-    async def expiry_sweeper():
-        while True:
-            await asyncio.sleep(30)
-            try:
-                await asyncio.to_thread(runtime_engine.cleanup_expired)
-            except Exception:
-                logger.exception("Runtime TTL cleanup failed; it will retry")
-
-    @asynccontextmanager
-    async def lifespan(app: FastAPI):
-        sweeper = asyncio.create_task(expiry_sweeper()) if hasattr(runtime_engine, "cleanup_expired") else None
-        try:
-            yield
-        finally:
-            if sweeper:
-                sweeper.cancel()
-                try:
-                    await sweeper
-                except asyncio.CancelledError:
-                    pass
-
-    app = FastAPI(title="KuroAI Isolated Runtime", version="0.1.0", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(title="KuroAI Isolated Runtime", version="0.1.0", docs_url=None, redoc_url=None)
     app.state.runtime_engine = runtime_engine
 
     def authenticate(authorization: Annotated[str | None, Header()] = None):
