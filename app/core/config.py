@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     customer_price_multiplier: float = 1.2
     frontend_url: str = "http://localhost:3000"
     mobile_money_webhook_secret: SecretStr | None = None
+    admin_emails: str = ""
 
 @lru_cache
 def get_settings() -> Settings:
