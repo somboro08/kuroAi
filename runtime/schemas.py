@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class WorkspaceResources(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    cpu: float = Field(gt=0, le=4)
+    cpu: float = Field(gt=0, le=4, strict=False)
     memory_mb: int = Field(ge=128, le=4096)
     disk_mb: int = Field(ge=128, le=4096)
 
