@@ -20,10 +20,10 @@ def calculate_cost(rule: PricingRule | None, input_tokens: int, output_tokens: i
     return provider_cost, customer_price
 
 
-def record_usage(db: Session, *, api_key_id: UUID | None, project_id: UUID | None, model: str, provider: str, input_tokens: int, output_tokens: int, latency_ms: int, status: str, agent_task_id: UUID | None = None, tool_calls_count: int = 0, cache_hit: bool = False) -> UsageLog:
+def record_usage(db: Session, *, api_key_id: UUID | None, project_id: UUID | None, model: str, provider: str, input_tokens: int, output_tokens: int, latency_ms: int, status: str, agent_task_id: UUID | None = None, tool_calls_count: int = 0) -> UsageLog:
     rule = db.scalar(select(PricingRule).where(PricingRule.model_slug == model, PricingRule.provider == provider, PricingRule.active.is_(True)))
     provider_cost, customer_price = calculate_cost(rule, input_tokens, output_tokens)
-    log = UsageLog(api_key_id=api_key_id, project_id=project_id, model=model, provider=provider, input_tokens=input_tokens, output_tokens=output_tokens, total_tokens=input_tokens + output_tokens, latency_ms=latency_ms, provider_cost=provider_cost, customer_price=customer_price, status=status, agent_task_id=agent_task_id, tool_calls_count=tool_calls_count, cache_hit=cache_hit)
+    log = UsageLog(api_key_id=api_key_id, project_id=project_id, model=model, provider=provider, input_tokens=input_tokens, output_tokens=output_tokens, total_tokens=input_tokens + output_tokens, latency_ms=latency_ms, provider_cost=provider_cost, customer_price=customer_price, status=status, agent_task_id=agent_task_id, tool_calls_count=tool_calls_count)
     db.add(log)
     db.commit()
     db.refresh(log)
