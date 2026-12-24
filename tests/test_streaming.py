@@ -36,7 +36,7 @@ def test_chat_stream_relays_deltas_before_provider_finishes(monkeypatch):
 
     async def consume():
         events = await chat_service.stream_chat_completion(
-            SimpleNamespace(scalar=lambda query: True),
+            SimpleNamespace(scalar=lambda query: True, get=lambda model, slug: None),
             SimpleNamespace(id=uuid4()),
             ChatCompletionRequest(model="gpt-5", messages=[{"role": "user", "content": "hello"}], stream=True),
             authenticated_project_id=uuid4(),
