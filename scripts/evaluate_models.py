@@ -26,7 +26,7 @@ def run_case(client: httpx.Client, base_url: str, api_key: str, project_id: str,
         "temperature": 0,
         "max_tokens": case.get("max_tokens", 1024),
     }
-    for field in ("tools", "tool_choice"):
+    for field in ("tools", "tool_choice", "cache")
         if field in case:
             payload[field] = case[field]
 
