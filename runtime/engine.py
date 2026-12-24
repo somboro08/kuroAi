@@ -1,6 +1,8 @@
 """Docker Engine adapter. Every workload is forced through gVisor; no runc fallback exists."""
 import json
+import os
 import re
+import selectors
 import subprocess
 import time
 from uuid import UUID
@@ -14,7 +16,14 @@ class RuntimeConflict(Exception):
     pass
 
 
+class RuntimeExecutionError(Exception):
+    pass
+
+
 IMAGE_DIGEST_RE = re.compile(r"^.+@sha256:[0-9a-f]{64}$")
+CONTAINER_ID_RE = re.compile(r"^[0-9a-f]{64}$")
+MAX_COMMAND_OUTPUT_BYTES = 256 * 1024
+MAX_COMMAND_STDIN_BYTES = 64 * 1024
 
 
 class DockerRuntime:
@@ -91,7 +100,7 @@ class DockerRuntime:
             "-c", "while :; do sleep 3600; done",
         ]
         container_id = self._run(*args)
-        if len(container_id) != 64 or any(ch not in "0123456789abcdef" for ch in container_id.lower()):
+        if not CONTAINER_ID_RE.fullmatch(container_id):
             raise RuntimeUnavailable("Docker Engine returned an invalid container id")
         try:
             self._run("start", container_id)
@@ -103,13 +112,141 @@ class DockerRuntime:
             raise
         return container_id
 
+    def exec_command(
+        self,
+        container_id: str,
+        argv: list[str],
+        *,
+        cwd: str = "/workspace",
+        stdin: str = "",
+        timeout_seconds: int = 30,
+        max_output_bytes: int = MAX_COMMAND_OUTPUT_BYTES,
+    ) -> dict:
+        if not CONTAINER_ID_RE.fullmatch(container_id):
+            raise ValueError("Invalid runtime workspace id")
+        if not argv or len(argv) > 128 or any(not isinstance(arg, str) or len(arg) > 4096 or "\x00" in arg for arg in argv):
+            raise ValueError("Invalid command arguments")
+        if not cwd.startswith("/workspace") or "\x00" in cwd or any(part == ".." for part in cwd.split("/")):
+            raise ValueError("Working directory must stay inside /workspace")
+        input_bytes = stdin.encode("utf-8")
+        if len(input_bytes) > MAX_COMMAND_STDIN_BYTES:
+            raise ValueError("Command input exceeds the limit")
+        if not 1 <= timeout_seconds <= 120 or not 1024 <= max_output_bytes <= MAX_COMMAND_OUTPUT_BYTES:
+            raise ValueError("Command limits are outside the allowed range")
+
+        command = [self.docker_binary, "exec", "-i", "--workdir", cwd, container_id, *argv]
+        started = time.monotonic()
+        try:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                bufsize=0,
+            )
+        except OSError as exc:
+            raise RuntimeUnavailable("Could not start isolated workspace command") from exc
+
+        selector = selectors.DefaultSelector()
+        stdout = bytearray()
+        stderr = bytearray()
+        input_offset = 0
+        output_limited = False
+        timed_out = False
+        streams = {
+            process.stdout: (selectors.EVENT_READ, stdout),
+            process.stderr: (selectors.EVENT_READ, stderr),
+        }
+        try:
+            for stream, (event, _) in streams.items():
+                os.set_blocking(stream.fileno(), False)
+                selector.register(stream, event)
+            os.set_blocking(process.stdin.fileno(), False)
+            if input_bytes:
+                selector.register(process.stdin, selectors.EVENT_WRITE)
+            else:
+                process.stdin.close()
+
+            while selector.get_map():
+                remaining = timeout_seconds - (time.monotonic() - started)
+                if remaining <= 0:
+                    timed_out = True
+                    process.kill()
+                    break
+                events = selector.select(min(remaining, 0.1))
+                if process.poll() is not None and not events:
+                    # Drain any buffered output before leaving the loop.
+                    for key in list(selector.get_map().values()):
+                        if key.fileobj is process.stdin:
+                            selector.unregister(key.fileobj)
+                            key.fileobj.close()
+                    if not any(key.data[0] == selectors.EVENT_READ for key in selector.get_map().values()):
+                        break
+                for key, _ in events:
+                    stream = key.fileobj
+                    if stream is process.stdin:
+                        try:
+                            written = os.write(stream.fileno(), input_bytes[input_offset:input_offset + 8192])
+                            input_offset += written
+                        except BrokenPipeError:
+                            input_offset = len(input_bytes)
+                        if input_offset >= len(input_bytes):
+                            selector.unregister(stream)
+                            stream.close()
+                        continue
+                    target = key.data[1]
+                    remaining_output = max_output_bytes - len(stdout) - len(stderr)
+                    try:
+                        chunk = os.read(stream.fileno(), min(65536, max(1, remaining_output + 1)))
+                    except BlockingIOError:
+                        continue
+                    if not chunk:
+                        selector.unregister(stream)
+                        stream.close()
+                        continue
+                    accepted = chunk[:max(0, remaining_output)]
+                    target.extend(accepted)
+                    if len(accepted) < len(chunk):
+                        output_limited = True
+                        process.kill()
+                        break
+                if output_limited:
+                    break
+            if timed_out or output_limited:
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            else:
+                remaining = max(0.1, timeout_seconds - (time.monotonic() - started))
+                try:
+                    process.wait(timeout=remaining)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                    process.kill()
+                    process.wait()
+        finally:
+            selector.close()
+            for stream in (process.stdin, process.stdout, process.stderr):
+                if stream and not stream.closed:
+                    stream.close()
+
+        return {
+            "exit_code": process.returncode if process.returncode is not None else -1,
+            "stdout": stdout.decode("utf-8", errors="replace"),
+            "stderr": stderr.decode("utf-8", errors="replace"),
+            "duration_ms": int((time.monotonic() - started) * 1000),
+            "timed_out": timed_out,
+            "output_limited": output_limited,
+        }
+
     def delete(self, container_id: str) -> None:
-        if len(container_id) != 64 or any(ch not in "0123456789abcdef" for ch in container_id.lower()):
+        if not CONTAINER_ID_RE.fullmatch(container_id):
             raise ValueError("Invalid runtime workspace id")
         try:
             self._run("rm", "-f", container_id)
         except RuntimeUnavailable as exc:
-            # DELETE is idempotent: a workspace already removed by the TTL sweeper is gone.
             if "No such container" not in str(exc):
                 raise
 
