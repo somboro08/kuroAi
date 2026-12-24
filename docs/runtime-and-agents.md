@@ -10,9 +10,9 @@ KuroAI does **not** execute arbitrary tool arguments or shell commands. Run thos
 
 KuroAI cannot provision free upstream API credentials. Free tiers, trials and promotional credits are controlled by each provider and remain subject to its verification and quota rules. For prototyping, use provider-issued trial credits or your own eligible free-tier accounts; never assume unlimited free inference.
 
-Keep `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` in server-side environment secrets. Optional `*_API_KEYS` variables accept comma-separated keys belonging to accounts you control. KuroAI rotates between those keys for new provider adapter instances within each worker process. The rotation counter is process-local; configure provider quotas and account ownership independently across replicas. Never send provider keys to browser/mobile clients or commit them to Git.
+Keep `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` in server-side environment secrets. Optional `*_API_KEYS` variables accept comma-separated keys belonging to accounts you control. KuroAI rotates the configured pool for each request and retries with the next key only after an authentication (`401`/`403`) or quota (`429`) response. Streaming may switch credentials only before its first event; once output has started, it is never restarted. A per-credential Redis concurrency slot complements the provider-wide slot when concurrency controls are enabled. Rotation order is process-local (not a globally coordinated account scheduler), so replicas can still select the same key at the same time. Never send provider keys to browser/mobile clients or commit them to Git.
 
-Key rotation is not a way to evade provider terms, quotas or billing controls. Keys from separate accounts should only be pooled when the account owners and provider terms permit it. A 429 remains a provider quota response; KuroAI retries with bounded backoff and honours numeric `Retry-After` values.
+Key rotation is not a way to evade provider terms, quotas or billing controls. Keys from separate accounts should only be pooled when the account owners and provider terms permit it. A 429 remains a provider quota response; KuroAI retries with bounded backoff and honours numeric `Retry-After` values, then tries another configured key if available. This does not remove provider-level quotas or guarantee that another key/account has capacity.
 
 ## Gateway protections
 
@@ -32,7 +32,7 @@ PROVIDER_QUEUE_WAIT_SECONDS=10
 CIRCUIT_BREAKER_ENABLED=true
 ```
 
-The limits are configurable through the corresponding `RATE_LIMIT_*`, `PROVIDER_*` and `CIRCUIT_BREAKER_*` environment variables. The concurrency slots provide bounded admission/waiting. For durable asynchronous completions, KuroAI also exposes `POST /api/v1/chat/jobs` and `GET /api/v1/chat/jobs/{id}` backed by Redis Streams and a separate worker (`python -m app.workers.chat_worker`, included in Docker Compose). The worker stores status/result in PostgreSQL, acknowledges completed messages, and marks abandoned in-flight jobs failed rather than replaying a possibly billed upstream request. Configure Redis persistence/managed durability for production.
+The limits are configurable through the corresponding `RATE_LIMIT_*`, `PROVIDER_*` and `CIRCUIT_BREAKER_*` environment variables. The concurrency slots provide bounded admission/waiting both per provider and, for configured key pools, per credential. These controls smooth bursts; they do not create upstream capacity or guarantee a specific throughput target. For durable asynchronous completions, KuroAI also exposes `POST /api/v1/chat/jobs` and `GET /api/v1/chat/jobs/{id}` backed by Redis Streams and a separate worker (`python -m app.workers.chat_worker`, included in Docker Compose). The worker stores status/result in PostgreSQL, acknowledges completed messages, and marks abandoned in-flight jobs failed rather than replaying a possibly billed upstream request. Configure Redis persistence/managed durability for production.
 
 ## Complexity-based routing
 
