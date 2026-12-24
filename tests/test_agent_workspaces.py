@@ -213,14 +213,14 @@ def test_workspace_exec_is_proxied_only_for_owner_and_active_task(monkeypatch):
         "_runtime_request",
         lambda method, path, base, token, payload=None, **kwargs: (
             calls.append((method, path, payload, kwargs))
-            or {
+            or ({"id": "runner-workspace_123", "status": "ready"} if path == "/v1/workspaces" else {
                 "exit_code": 0,
                 "stdout": "ok",
                 "stderr": "",
                 "duration_ms": 12,
                 "timed_out": False,
                 "output_limited": False,
-            }
+            })
         ),
     )
     from app.schemas.agent_workspaces import AgentWorkspaceExecRequest
@@ -246,6 +246,8 @@ def test_workspace_file_read_write_proxy_validates_owner_and_payload(monkeypatch
 
     def fake_request(method, path, base, token, payload=None, **kwargs):
         calls.append((method, path, payload))
+        if path == "/v1/workspaces":
+            return {"id": "runner-workspace_123", "status": "ready"}
         if path.endswith("/write"):
             return {"path": payload["path"], "size_bytes": len(base64.b64decode(payload["content_base64"]))}
         raw = b"hello"
