@@ -37,7 +37,9 @@ class DockerRuntime:
         return result.stdout.strip()
 
     def check_ready(self) -> bool:
-        if not self.images or any("@sha256:" not in image for image in self.images.values()):
+        if set(self.images) != {"python", "node", "go"}:
+            return False
+        if any("@sha256:" not in image for image in self.images.values()):
             return False
         try:
             runtimes = json.loads(self._run("info", "--format", "{{json .Runtimes}}"))
@@ -73,8 +75,8 @@ class DockerRuntime:
             "--pids-limit", "128",
             "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges:true",
-            "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m",
-            "--tmpfs", f"/workspace:rw,nosuid,nodev,size={resources.disk_mb}m",
+            "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m,uid=10001,gid=10001,mode=0700",
+            "--tmpfs", f"/workspace:rw,nosuid,nodev,size={resources.disk_mb}m,uid=10001,gid=10001,mode=0700",
             "--env", "HOME=/tmp",
             "--env", "TMPDIR=/tmp",
             "--env", "PATH=/usr/local/bin:/usr/bin:/bin",
@@ -99,7 +101,12 @@ class DockerRuntime:
     def delete(self, container_id: str) -> None:
         if len(container_id) != 64 or any(ch not in "0123456789abcdef" for ch in container_id.lower()):
             raise ValueError("Invalid runtime workspace id")
-        self._run("rm", "-f", container_id)
+        try:
+            self._run("rm", "-f", container_id)
+        except RuntimeUnavailable as exc:
+            # DELETE is idempotent: a workspace already removed by the TTL sweeper is gone.
+            if "No such container" not in str(exc):
+                raise
 
     def cleanup_expired(self) -> int:
         ids = self._run("ps", "-aq", "--filter", "label=kuroai.managed=true").splitlines()
