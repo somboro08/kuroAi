@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     model_routing_enabled: bool = False
     model_routing_json: str = ""
     model_fallbacks_json: str = ""
+    response_cache_enabled: bool = False
+    response_cache_ttl_seconds: int = 300
 
 @lru_cache
 def get_settings() -> Settings:
