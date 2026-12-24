@@ -37,10 +37,16 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Chat completions are disabled for this model in the catalog")
     if data.stream and catalog_model is not None and catalog_model.supports_streaming is False:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Streaming is disabled for this model in the catalog")
+    if data.tools and (catalog_model is None or catalog_model.supports_tools is not True):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is not verified as supported for this model")
+    if data.tools and data.tool_choice is not None and not data.tools:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="tool_choice requires tools")
     try:
         provider_name = provider_name_for_model(data.model)
         provider = provider_registry.get_provider(data.model)
         provider_name = provider.name
+        if data.tools and provider_name != "openai":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is currently supported only by the OpenAI-compatible adapter")
         await check_provider_circuit(provider_name)
     except ProviderConfigurationError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
@@ -55,7 +61,7 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
         if wallet.balance_fcfa < estimated_cost:
             raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
 
-    messages = [message.model_dump() for message in data.messages]
+    messages = [message.model_dump(exclude_none=True) for message in data.messages]
     started_at = perf_counter()
     created = int(time())
     completion_id = f"chatcmpl-kuro-{uuid4().hex}"
@@ -70,7 +76,7 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
         nonlocal completion_id, input_tokens, output_tokens, request_status
         role_sent = False
         try:
-            async with aclosing(provider.stream_chat(model=data.model, messages=messages, temperature=data.temperature, max_tokens=data.max_tokens)) as provider_events:
+            async with aclosing(provider.stream_chat(model=data.model, messages=messages, temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)) as provider_events:
                 async for event in provider_events:
                     event_type = event.get("type")
                     if event_type == "start" and event.get("id"):
@@ -81,6 +87,8 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
                         role_sent = True
                     if event_type == "text" and event.get("text"):
                         yield sse({**base, "choices": [{"index": 0, "delta": {"content": event["text"]}, "finish_reason": None}]})
+                    elif event_type == "tool_call_delta":
+                        yield sse({**base, "choices": [{"index": 0, "delta": {"tool_calls": [event["tool_call"]]}, "finish_reason": None}]})
                     elif event_type == "usage":
                         input_tokens = int(event.get("input_tokens", input_tokens) or 0)
                         output_tokens = int(event.get("output_tokens", output_tokens) or 0)
@@ -131,6 +139,8 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model is not active in the catalog")
     if catalog_model is not None and catalog_model.supports_chat is False:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Chat completions are disabled for this model in the catalog")
+    if data.tools and (catalog_model is None or catalog_model.supports_tools is not True):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is not verified as supported for this model")
     if data.stream and catalog_model is not None and catalog_model.supports_streaming is False:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Streaming is disabled for this model in the catalog")
     try:
@@ -149,8 +159,10 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
     try:
         provider = provider_registry.get_provider(data.model)
         provider_name = provider.name
+        if data.tools and provider_name != "openai":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is currently supported only by the OpenAI-compatible adapter")
         await check_provider_circuit(provider_name)
-        result = await provider.chat(model=data.model, messages=[message.model_dump() for message in data.messages], temperature=data.temperature, max_tokens=data.max_tokens)
+        result = await provider.chat(model=data.model, messages=[message.model_dump(exclude_none=True) for message in data.messages], temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)
         request_status = "success"
         await record_provider_success(provider_name)
     except ProviderConfigurationError as exc:
