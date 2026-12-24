@@ -122,8 +122,8 @@ def main() -> None:
     parser.add_argument("--project-id", required=True)
     parser.add_argument("--dataset", required=True)
     parser.add_argument("--models", required=True, help="Comma-separated model slugs or auto")
-    parser.add_argument("--input-rate", type=float, default=0, help="FCFA per million input tokens")
-    parser.add_argument("--output-rate", type=float, default=0, help="FCFA per million output tokens")
+    parser.add_argument("--input-rate", type=float, default=0, help="FCFA per million input tokens; provide your configured rate to estimate cost")
+    parser.add_argument("--output-rate", type=float, default=0, help="FCFA per million output tokens; provide your configured rate to estimate cost")
     parser.add_argument("--output", default="benchmark-report.json")
     args = parser.parse_args()
 
