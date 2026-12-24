@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from decimal import Decimal
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from time import perf_counter, time
@@ -17,6 +18,7 @@ from app.providers.registry import provider_name_for_model
 from app.schemas.chat import ChatCompletionRequest
 from app.services.usage import record_usage
 from app.services.resilience import check_provider_circuit, record_provider_failure, record_provider_success
+from app.services.agent_tasks import reserve_agent_task_iteration, settle_agent_task_iteration
 from app.services.wallet import actual_chat_cost, debit_wallet, estimate_chat_cost, get_or_create_wallet, resolve_organization
 
 logger = logging.getLogger(__name__)
@@ -57,15 +59,21 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
     if project_id is not None:
         organization = resolve_organization(db, user, project_id)
         wallet = get_or_create_wallet(db, organization.id)
-        estimated_cost = estimate_chat_cost(db, data.model, provider_name, [message.content for message in data.messages], data.max_tokens)
+        estimated_cost = estimate_chat_cost(db, data.model, provider_name, [(message.content or "") for message in data.messages], data.max_tokens)
         if wallet.balance_fcfa < estimated_cost:
             raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
+
+    task_reserved_cost = Decimal("0")
+    if data.agent_task_id is not None:
+        task_reserved_cost = reserve_agent_task_iteration(db, user, project_id, data.agent_task_id, estimated_cost)
 
     messages = [message.model_dump(exclude_none=True) for message in data.messages]
     started_at = perf_counter()
     created = int(time())
     completion_id = f"chatcmpl-kuro-{uuid4().hex}"
     input_tokens = output_tokens = 0
+    tool_call_indices: set[int] = set()
+    actual_amount = Decimal("0")
     request_status = "error"
     base = {"id": completion_id, "object": "chat.completion.chunk", "created": created, "model": data.model}
 
@@ -73,7 +81,7 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
         return f"data: {json.dumps(payload, separators=(',', ':'))}\n\n"
 
     async def events() -> AsyncIterator[str]:
-        nonlocal completion_id, input_tokens, output_tokens, request_status
+        nonlocal completion_id, input_tokens, output_tokens, request_status, actual_amount
         role_sent = False
         try:
             async with aclosing(provider.stream_chat(model=data.model, messages=messages, temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)) as provider_events:
