@@ -96,7 +96,10 @@ def settle_agent_task_iteration(
 
 
 def record_agent_tool_run(db: Session, user: User, task_id: UUID, data: AgentToolRunCreate) -> AgentToolRun:
-    task = get_agent_task(db, user, task_id)
+    owned_task = get_agent_task(db, user, task_id)
+    task = db.scalar(select(AgentTask).where(AgentTask.id == owned_task.id).with_for_update())
+    if task is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent task not found")
     if task.status != "active":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
     task.tool_cost_fcfa += data.reported_cost_fcfa
