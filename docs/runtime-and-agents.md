@@ -87,7 +87,7 @@ python scripts/evaluate_models.py \
   --output benchmark-report.json
 ```
 
-The rate flags are FCFA per million tokens and must match the rates you want to compare; they are not fetched or invented by the script. The report includes HTTP success, expected-answer checks, JSON validity, tool-call checks, p50/p95 latency, token totals and estimated FCFA cost.
+Optional `--input-rate` and `--output-rate` flags accept FCFA per million tokens and must match the rates you want to compare; they are not fetched or invented by the script. The report includes HTTP success, expected-answer checks, JSON validity, tool-call checks, p50/p95 latency, token totals and estimated FCFA cost.
 
 Build a representative private dataset for your workloads. Include:
 - Normal tasks and edge cases with ambiguous/long prompts.
