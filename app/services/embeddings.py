@@ -14,6 +14,7 @@ from app.providers.errors import ProviderConfigurationError, ProviderError, Prov
 from app.providers.registry import provider_registry
 from app.schemas.embeddings import EmbeddingsRequest
 from app.services.usage import record_usage
+from app.services.resilience import check_provider_circuit, record_provider_failure, record_provider_success
 from app.services.wallet import (
     debit_wallet,
     estimate_embedding_cost,
@@ -61,6 +62,7 @@ async def create_embeddings(db: Session, principal: RequestPrincipal, data: Embe
     if wallet.balance_fcfa < estimated_cost:
         raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
 
+    await check_provider_circuit(provider.name)
     started_at = perf_counter()
     try:
         result = await provider.embeddings(data.model, data.input)
@@ -69,10 +71,12 @@ async def create_embeddings(db: Session, principal: RequestPrincipal, data: Embe
     except ProviderConfigurationError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except ProviderRequestError as exc:
+        await record_provider_failure(provider.name, exc)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="AI provider request failed") from exc
     except ProviderError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    await record_provider_success(provider.name)
     usage = result.get("usage") or {}
     input_tokens = int(usage.get("prompt_tokens") or usage.get("total_tokens") or estimated_tokens)
     actual_cost = estimate_embedding_cost(db, data.model, provider.name, max(1, input_tokens))
