@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
+    openai_api_keys: str = ""
+    anthropic_api_keys: str = ""
+    gemini_api_keys: str = ""
     openai_base_url: str = "https://api.openai.com/v1"
     anthropic_base_url: str = "https://api.anthropic.com/v1"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
@@ -38,6 +41,8 @@ class Settings(BaseSettings):
     circuit_breaker_failure_threshold: int = 5
     circuit_breaker_failure_window_seconds: int = 30
     circuit_breaker_open_seconds: int = 20
+    model_routing_enabled: bool = False
+    model_routing_json: str = ""
 
 @lru_cache
 def get_settings() -> Settings:
