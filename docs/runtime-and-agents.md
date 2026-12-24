@@ -68,6 +68,7 @@ Task budgets reserve an estimated cost before a model call, settle against actua
 - Keep the model context focused on files, symbols and test output relevant to the current task.
 - Summarize older agent history rather than resending full terminal logs and repository snapshots.
 - Use a smaller model for classification, extraction and simple edits only when your benchmark shows acceptable quality.
+- Exact response caching is opt-in per request (`cache: true`) and disabled by default. It requires `RESPONSE_CACHE_ENABLED=true`, `temperature: 0`, non-streaming system/user messages, no tools and a project scope. Keys are isolated by project, model and complete prompt; TTL is configurable. Cache hits are recorded with zero upstream/customer token cost. Semantic caching is deliberately not enabled because approximate matches can change correctness or leak context.
 - Reserve frontier models for difficult planning, architecture and high-risk changes.
 - Use task budgets and iteration caps for agent loops; do not rely only on wallet balance.
 - Provider-native prompt caching is separate from KuroAI's exact response cache and remains provider/model-specific; do not assume every provider or request is cacheable.
