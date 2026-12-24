@@ -102,6 +102,8 @@ def create_agent_workspace(
                 },
             },
         )
+        if not isinstance(result, dict):
+            raise ValueError("Sandbox runtime returned an invalid workspace response")
         runtime_id = result.get("id")
         runtime_status = result.get("status", "provisioning")
         if (
