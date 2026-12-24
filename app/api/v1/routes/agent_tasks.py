@@ -5,10 +5,10 @@ from fastapi import APIRouter, HTTPException, status
 from app.api.dependencies import CurrentPrincipal, DbSession
 from app.schemas.agent_tasks import AgentTaskCreate, AgentTaskResponse, AgentTaskStatusUpdate
 from app.schemas.agent_tool_runs import AgentToolRunCreate, AgentToolRunResponse
-from app.schemas.agent_workspaces import AgentWorkspaceCreate, AgentWorkspaceResponse
+from app.schemas.agent_workspaces import (\n    AgentWorkspaceCreate,\n    AgentWorkspaceResponse,\n    AgentWorkspaceExecRequest,\n    AgentWorkspaceExecResponse,\n    AgentWorkspaceFileReadRequest,\n    AgentWorkspaceFileReadResponse,\n    AgentWorkspaceFileWriteRequest,\n    AgentWorkspaceFileWriteResponse,\n)
 from app.services.agent_tasks import create_agent_task, get_agent_task, update_agent_task_status, record_agent_tool_run, list_agent_tool_runs
 from app.services.rate_limit import enforce_request_limits
-from app.services.agent_workspaces import create_agent_workspace, get_agent_workspace, list_agent_workspaces, stop_agent_workspace
+from app.services.agent_workspaces import (\n    create_agent_workspace, get_agent_workspace, list_agent_workspaces, stop_agent_workspace,\n    execute_agent_workspace_command, read_agent_workspace_file, write_agent_workspace_file,\n)
 
 router = APIRouter(prefix="/agent-tasks", tags=["agent tasks"])
 
@@ -77,3 +77,46 @@ def delete_workspace(workspace_id: UUID, principal: CurrentPrincipal, db: DbSess
         from fastapi import HTTPException, status
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
     return stop_agent_workspace(db, principal.user, workspace_id)
+
+
+@router.post("/workspaces/{workspace_id}/exec", response_model=AgentWorkspaceExecResponse, summary="Execute a bounded command in an agent workspace")
+async def execute_workspace(
+    workspace_id: UUID,
+    data: AgentWorkspaceExecRequest,
+    principal: CurrentPrincipal,
+    db: DbSession,
+) -> AgentWorkspaceExecResponse:
+    workspace = get_agent_workspace(db, principal.user, workspace_id)
+    if principal.project_id is not None and principal.project_id != workspace.project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
+    await enforce_request_limits(principal, workspace.project_id, db)
+    return execute_agent_workspace_command(db, principal.user, workspace_id, data)
+
+
+@router.post("/workspaces/{workspace_id}/files/write", response_model=AgentWorkspaceFileWriteResponse, summary="Write a file in an agent workspace")
+async def write_workspace_file(
+    workspace_id: UUID,
+    data: AgentWorkspaceFileWriteRequest,
+    principal: CurrentPrincipal,
+    db: DbSession,
+) -> AgentWorkspaceFileWriteResponse:
+    workspace = get_agent_workspace(db, principal.user, workspace_id)
+    if principal.project_id is not None and principal.project_id != workspace.project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
+    await enforce_request_limits(principal, workspace.project_id, db)
+    return write_agent_workspace_file(db, principal.user, workspace_id, data)
+
+
+@router.post("/workspaces/{workspace_id}/files/read", response_model=AgentWorkspaceFileReadResponse, summary="Read a file in an agent workspace")
+async def read_workspace_file(
+    workspace_id: UUID,
+    data: AgentWorkspaceFileReadRequest,
+    principal: CurrentPrincipal,
+    db: DbSession,
+) -> AgentWorkspaceFileReadResponse:
+    workspace = get_agent_workspace(db, principal.user, workspace_id)
+    if principal.project_id is not None and principal.project_id != workspace.project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
+    await enforce_request_limits(principal, workspace.project_id, db)
+    return read_agent_workspace_file(db, principal.user, workspace_id, data)
+
