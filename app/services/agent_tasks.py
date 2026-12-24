@@ -7,8 +7,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.agent_task import AgentTask
+from app.models.agent_tool_run import AgentToolRun
 from app.models.auth import Organization, Project, User
 from app.schemas.agent_tasks import AgentTaskCreate
+from app.schemas.agent_tool_runs import AgentToolRunCreate
 
 
 def create_agent_task(db: Session, user: User, data: AgentTaskCreate) -> AgentTask:
@@ -90,3 +92,33 @@ def settle_agent_task_iteration(
     if task.spent_fcfa + task.reserved_fcfa >= task.max_budget_fcfa:
         task.status = "budget_exhausted"
     db.commit()
+
+
+
+def record_agent_tool_run(db: Session, user: User, task_id: UUID, data: AgentToolRunCreate) -> AgentToolRun:
+    task = get_agent_task(db, user, task_id)
+    if task.status != "active":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
+    task.tool_cost_fcfa += data.reported_cost_fcfa
+    task.spent_fcfa += data.reported_cost_fcfa
+    if task.spent_fcfa + task.reserved_fcfa >= task.max_budget_fcfa:
+        task.status = "budget_exhausted"
+    run = AgentToolRun(
+        task_id=task.id,
+        tool_name=data.tool_name.strip(),
+        duration_ms=data.duration_ms,
+        success=data.success,
+        reported_cost_fcfa=data.reported_cost_fcfa,
+        metadata_json=data.metadata_json,
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+    return run
+
+
+def list_agent_tool_runs(db: Session, user: User, task_id: UUID) -> list[AgentToolRun]:
+    task = get_agent_task(db, user, task_id)
+    return list(db.scalars(
+        select(AgentToolRun).where(AgentToolRun.task_id == task.id).order_by(AgentToolRun.created_at.desc())
+    ).all())
