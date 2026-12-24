@@ -14,6 +14,8 @@ class WalletResponse(BaseModel):
 
 class WalletActivitySummary(BaseModel):
     balance_fcfa: Decimal
+    reserved_fcfa: Decimal
+    available_fcfa: Decimal
     total_deposits_fcfa: Decimal
     total_usage_fcfa: Decimal
     pending_deposits_fcfa: Decimal
