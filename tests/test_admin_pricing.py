@@ -116,3 +116,37 @@ def test_admin_cannot_create_pricing_for_unknown_model(monkeypatch):
                 db,
             )
         assert error.value.status_code == 404
+
+
+def test_embedding_pricing_requires_input_only_and_catalog_agrees(monkeypatch):
+    from app.services.models import list_active_models_with_pricing_status
+
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(admin_emails="admin@example.test"))
+    engine = database()
+    with Session(engine) as db:
+        db.add(AIModel(
+            slug="text-embedding-3-small",
+            display_name="Embedding Small",
+            provider="openai",
+            context_window=8191,
+            input_price=Decimal("0"),
+            output_price=Decimal("0"),
+            active=True,
+        ))
+        db.commit()
+
+        saved = update_pricing(
+            "text-embedding-3-small",
+            PricingRuleUpdate(input_fcfa_per_million=Decimal("25"), output_fcfa_per_million=Decimal("0"), active=True),
+            user("admin@example.test"),
+            db,
+        )
+        assert saved.billing_mode == "embedding"
+        assert saved.pricing_configured is True
+
+        listed = list_pricing(user("admin@example.test"), db)
+        assert listed.items[0].pricing_configured is True
+
+        catalog = list_active_models_with_pricing_status(db)
+        assert len(catalog) == 1
+        assert catalog[0][1] is True
