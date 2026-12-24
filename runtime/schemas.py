@@ -42,7 +42,7 @@ class ExecCommandRequest(BaseModel):
     def workspace_relative_directory(cls, value: str) -> str:
         if (value != "/workspace" and not value.startswith("/workspace/")):
             raise ValueError("Working directory must stay inside /workspace")
-        if "\\x00" in value or any(part in {".", ".."} for part in value.split("/")):
+        if chr(0) in value or any(part in {".", ".."} for part in value.split("/")):
             raise ValueError("Working directory must stay inside /workspace")
         return value
 
@@ -57,7 +57,7 @@ class ExecCommandResponse(BaseModel):
 
 
 def validate_workspace_file_path(value: str) -> str:
-    if not value or "\\x00" in value or "\\\\" in value:
+    if not value or chr(0) in value or "\\\\" in value:
         raise ValueError("Invalid workspace file path")
     candidate = PurePosixPath(value)
     if candidate.is_absolute() or any(part in {"", ".", ".."} for part in candidate.parts):
