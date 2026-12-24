@@ -30,6 +30,7 @@ class ChatCompletionRequest(BaseModel):
     tools: list[dict[str, Any]] | None = Field(default=None, max_length=32)
     tool_choice: str | dict[str, Any] | None = None
     agent_task_id: UUID | None = None
+    cache: bool = False
 
     @field_validator("tools")
     @classmethod
