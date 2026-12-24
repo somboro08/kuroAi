@@ -136,7 +136,11 @@ def test_failed_runtime_provisioning_is_recorded(monkeypatch):
     monkeypatch.setattr(
         workspace_service,
         "_runtime_request",
-        lambda *args, **kwargs: (_ for _ in ()).throw(HTTPException(status_code=502, detail="runner down")),
+        lambda method, path, base, token, payload=None: (
+            {"id": "runner-stuck", "status": "ready"}
+            if method == "POST"
+            else (_ for _ in ()).throw(HTTPException(status_code=502, detail="runner down"))
+        ),
     )
 
     with Session(engine) as db:
@@ -157,7 +161,8 @@ def test_expired_workspace_is_deleted_from_runtime_and_marked_expired(monkeypatc
         workspace_service,
         "_runtime_request",
         lambda method, path, base, token, payload=None: (
-            calls.append((method, path)) or {}
+            calls.append((method, path))
+            or ({"id": "runner-expired", "status": "ready"} if method == "POST" else {})
         ),
     )
 
@@ -172,7 +177,7 @@ def test_expired_workspace_is_deleted_from_runtime_and_marked_expired(monkeypatc
         assert cleaned == 1
         assert workspace.status == "expired"
         assert workspace.stopped_at is not None
-        assert calls[-1] == ("DELETE", "/v1/workspaces/runner-live") or calls[-1][0] == "DELETE"
+        assert calls == [("POST", "/v1/workspaces"), ("DELETE", "/v1/workspaces/runner-expired")]
 
 
 def test_expired_workspace_is_not_marked_expired_when_runtime_delete_fails(monkeypatch):
