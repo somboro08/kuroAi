@@ -27,6 +27,7 @@ class AgentWorkspaceResponse(BaseModel):
     disk_limit_mb: int
     error_message: str | None
     expires_at: datetime
+    last_activity_at: datetime
     created_at: datetime
     updated_at: datetime
     stopped_at: datetime | None
