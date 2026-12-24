@@ -1,7 +1,7 @@
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class ChatMessage(BaseModel):
@@ -10,6 +10,14 @@ class ChatMessage(BaseModel):
     name: str | None = Field(default=None, max_length=128)
     tool_call_id: str | None = Field(default=None, max_length=128)
     tool_calls: list[dict[str, Any]] | None = None
+
+    @model_validator(mode="after")
+    def validate_role_payload(self):
+        if self.role in {"system", "user"} and not self.content:
+            raise ValueError("system and user messages require content")
+        if self.role == "tool" and not self.tool_call_id:
+            raise ValueError("tool messages require tool_call_id")
+        return self
 
 
 class ChatCompletionRequest(BaseModel):
@@ -40,6 +48,12 @@ class ChatCompletionRequest(BaseModel):
             if not isinstance(function.get("parameters"), dict):
                 raise ValueError("Each tool function must define a JSON Schema parameters object")
         return tools
+
+    @model_validator(mode="after")
+    def validate_tool_choice(self):
+        if self.tool_choice is not None and not self.tools:
+            raise ValueError("tool_choice requires tools")
+        return self
 
 
 class ChatChoice(BaseModel):
