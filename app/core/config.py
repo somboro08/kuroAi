@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     model_fallbacks_json: str = ""
     response_cache_enabled: bool = False
     response_cache_ttl_seconds: int = 300
+    sandbox_runtime_url: str = ""
+    sandbox_runtime_token: SecretStr | None = None
+    sandbox_default_cpu: str = "1"
+    sandbox_default_memory_mb: int = 1024
+    sandbox_default_disk_mb: int = 2048
 
 @lru_cache
 def get_settings() -> Settings:
