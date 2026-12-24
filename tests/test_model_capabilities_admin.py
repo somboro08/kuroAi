@@ -24,13 +24,11 @@ def test_admin_capabilities_only_allow_implemented_provider_features():
 
 
 def test_admin_can_activate_verified_embeddings_only_model(monkeypatch):
-    from decimal import Decimal
     from types import SimpleNamespace
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
 
     from app.core import config
-    from app.models.ai_model import AIModel
     from app.models.base import Base
     from app.api.v1.routes.admin import create_admin_model
     from app.schemas.admin import AdminModelCreate
