@@ -10,7 +10,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 
 from runtime.engine import DockerRuntime, RuntimeConflict, RuntimeUnavailable
-from runtime.schemas import CreateWorkspaceRequest, WorkspaceResponse
+from runtime.schemas import CreateWorkspaceRequest, ExecCommandRequest, ExecCommandResponse, WorkspaceResponse
 
 logger = logging.getLogger(__name__)
 RUNTIME_ID_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -79,6 +79,31 @@ def create_app(*, engine=None, token: str | None = None) -> FastAPI:
             logger.warning("Workspace runtime unavailable: %s", exc)
             raise HTTPException(status_code=503, detail="Isolated runtime is not ready") from exc
         return WorkspaceResponse(id=container_id, status="ready")
+
+
+    @app.post("/v1/workspaces/{runtime_id}/exec", response_model=ExecCommandResponse)
+    def execute_workspace_command(
+        runtime_id: str,
+        payload: ExecCommandRequest,
+        _: None = Depends(authenticate),
+    ):
+        if not RUNTIME_ID_RE.fullmatch(runtime_id):
+            raise HTTPException(status_code=404, detail="Workspace not found")
+        try:
+            result = runtime_engine.exec_command(
+                runtime_id,
+                payload.argv,
+                cwd=payload.cwd,
+                stdin=payload.stdin,
+                timeout_seconds=payload.timeout_seconds,
+                max_output_bytes=payload.max_output_bytes,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeUnavailable as exc:
+            logger.warning("Workspace command execution failed: %s", exc)
+            raise HTTPException(status_code=503, detail="Workspace command could not be executed") from exc
+        return result
 
     @app.delete("/v1/workspaces/{runtime_id}", status_code=status.HTTP_204_NO_CONTENT)
     def delete_workspace(runtime_id: str, _: None = Depends(authenticate)):
