@@ -50,7 +50,6 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_constraint("fk_usage_logs_agent_task_id_agent_tasks", "usage_logs", type_="foreignkey")
     op.drop_index("ix_usage_logs_agent_task_id", table_name="usage_logs")
-    op.drop_column("usage_logs", "cache_hit")
     op.drop_column("usage_logs", "tool_calls_count")
     op.drop_column("usage_logs", "agent_task_id")
     op.drop_index("ix_agent_tasks_status", table_name="agent_tasks")
