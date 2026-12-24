@@ -33,7 +33,7 @@ class ExecCommandRequest(BaseModel):
 
     argv: list[str] = Field(min_length=1, max_length=128)
     cwd: str = Field(default="/workspace", min_length=1, max_length=512)
-    stdin: str = Field(default="", max_length=65536)
+    stdin: str = Field(default="", max_length=262144)
     timeout_seconds: int = Field(default=30, ge=1, le=120)
     max_output_bytes: int = Field(default=262144, ge=1024, le=262144)
 
