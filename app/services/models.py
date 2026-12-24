@@ -2,6 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.models.ai_model import AIModel
 from app.models.wallet import PricingRule
+from app.services.pricing import is_pricing_configured
 
 
 def list_active_models(db: Session) -> list[AIModel]:
@@ -14,12 +15,12 @@ def list_active_models_with_pricing_status(db: Session) -> list[tuple[AIModel, b
     if not models:
         return []
 
-    configured = set(db.execute(
-        select(PricingRule.model_slug, PricingRule.provider).where(
+    rules = db.scalars(
+        select(PricingRule).where(
             PricingRule.active.is_(True),
             PricingRule.input_fcfa_per_million > 0,
-            PricingRule.output_fcfa_per_million > 0,
             PricingRule.model_slug.in_([model.slug for model in models]),
         )
-    ).all())
-    return [(model, (model.slug, model.provider) in configured) for model in models]
+    ).all()
+    by_key = {(rule.model_slug, rule.provider): rule for rule in rules}
+    return [(model, is_pricing_configured(model.slug, by_key.get((model.slug, model.provider)))) for model in models]
