@@ -7,7 +7,7 @@ COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY runtime/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY runtime ./runtime
-RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin runtime
+ENV HOME=/tmp
 USER 10001:10001
 EXPOSE 8081
 CMD ["uvicorn", "runtime.api:app", "--host", "0.0.0.0", "--port", "8081"]
