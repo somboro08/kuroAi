@@ -266,7 +266,7 @@ class DockerRuntime:
     def _validate_workspace_file_path(path: str) -> str:
         from pathlib import PurePosixPath
 
-        if not path or "\\x00" in path or "\\\\" in path:
+        if not path or chr(0) in path or "\\\\" in path:
             raise ValueError("Invalid workspace file path")
         candidate = PurePosixPath(path)
         if candidate.is_absolute() or any(part in {"", ".", ".."} for part in candidate.parts):
