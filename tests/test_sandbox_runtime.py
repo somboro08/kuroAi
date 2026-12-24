@@ -96,3 +96,60 @@ def test_runtime_fails_closed_when_gvisor_is_not_ready():
         headers={"Authorization": "Bearer runtime-secret"},
     )
     assert response.status_code == 503
+
+
+def test_docker_runtime_requires_runsc_and_digest_pinned_images(monkeypatch):
+    from runtime.engine import DockerRuntime
+
+    runtime = DockerRuntime({
+        "python": "python:3.12-slim",
+        "node": "node:22-slim",
+        "go": "golang:1.23-alpine",
+    })
+    assert runtime.check_ready() is False
+
+
+def test_docker_runtime_always_requests_gvisor_without_shell_interpolation(monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+
+    from runtime.engine import DockerRuntime
+    from runtime.schemas import WorkspaceResources
+
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append((args, kwargs))
+        if args[1:3] == ["info", "--format"]:
+            return SimpleNamespace(returncode=0, stdout='{"runsc":{"path":"runsc"}}', stderr="")
+        if args[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="c" * 64, stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    runtime = DockerRuntime({
+        "python": "registry.example/python@sha256:" + "a" * 64,
+        "node": "registry.example/node@sha256:" + "b" * 64,
+        "go": "registry.example/go@sha256:" + "c" * 64,
+    })
+    container_id = runtime.create(
+        uuid4(),
+        "python",
+        900,
+        WorkspaceResources(cpu=1, memory_mb=512, disk_mb=512),
+    )
+
+    create_args = calls[1][0]
+    assert container_id == "c" * 64
+    assert "--runtime=runsc" in create_args
+    assert "--network" in create_args and create_args[create_args.index("--network") + 1] == "none"
+    assert "--read-only" in create_args
+    assert "--cap-drop" in create_args and "ALL" in create_args
+    assert "--pids-limit" in create_args
+    assert "--memory-swap" in create_args
+    assert "--publish" not in create_args and "-p" not in create_args
+    assert kwargs_not_shell(calls)
+
+
+def kwargs_not_shell(calls):
+    return all(call_kwargs.get("shell") is not True for _, call_kwargs in calls)
