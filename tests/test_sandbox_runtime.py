@@ -153,3 +153,33 @@ def test_docker_runtime_always_requests_gvisor_without_shell_interpolation(monke
 
 def kwargs_not_shell(calls):
     return all(call_kwargs.get("shell") is not True for _, call_kwargs in calls)
+
+
+def test_docker_runtime_requires_valid_sha256_image_digests():
+    from runtime.engine import DockerRuntime
+
+    runtime = DockerRuntime({
+        "python": "registry.example/python@sha256:" + "a" * 64,
+        "node": "registry.example/node@sha256:invalid",
+        "go": "registry.example/go@sha256:" + "c" * 64,
+    })
+    assert runtime.check_ready() is False
+
+
+def test_docker_runtime_refuses_to_fallback_when_runsc_is_missing(monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+
+    from runtime.engine import DockerRuntime
+
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout='{"runc":{"path":"runc"}}', stderr=""),
+    )
+    runtime = DockerRuntime({
+        "python": "registry.example/python@sha256:" + "a" * 64,
+        "node": "registry.example/node@sha256:" + "b" * 64,
+        "go": "registry.example/go@sha256:" + "c" * 64,
+    })
+    assert runtime.check_ready() is False
