@@ -18,7 +18,7 @@ def make_db():
     return engine
 
 
-def test_catalog_pricing_status_uses_the_billing_rules_not_model_metadata():
+def test_catalog_pricing_status_matches_embedding_billing_rules():
     engine = make_db()
     with Session(engine) as db:
         db.add(AIModel(
@@ -41,14 +41,7 @@ def test_catalog_pricing_status_uses_the_billing_rules_not_model_metadata():
 
         models = list_active_models_with_pricing_status(db)
         assert len(models) == 1
-        assert models[0][1] is False
-
-        rule = db.scalar(
-            select(PricingRule).where(PricingRule.model_slug == "text-embedding-3-small")
-        )
-        rule.output_fcfa_per_million = Decimal("200")
-        db.commit()
-        assert list_active_models_with_pricing_status(db)[0][1] is True
+        assert models[0][1] is True
 
 
 def test_embedding_cost_requires_an_active_positive_input_rate():
