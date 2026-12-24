@@ -1,6 +1,5 @@
 from types import SimpleNamespace
 from uuid import uuid4
-from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -31,7 +30,7 @@ def principal():
     )
 
 
-def test_rate_limit_checks_global_user_project_and_api_key(monkeypatch):
+def test_rate_limit_checks_global_user_organization_project_and_api_key(monkeypatch):
     fake = FakeRedis()
     monkeypatch.setattr(rate_limit, "get_redis", lambda: fake)
     monkeypatch.setattr(rate_limit, "get_settings", lambda: SimpleNamespace(
@@ -47,8 +46,8 @@ def test_rate_limit_checks_global_user_project_and_api_key(monkeypatch):
     import asyncio
     asyncio.run(rate_limit.enforce_request_limits(principal(), db=SimpleNamespace(scalar=lambda query: uuid4())))
 
-    assert fake.call[1] == 4
-    assert len(fake.call[2]) == 9  # Global, user, project, key limits plus the TTL.
+    assert fake.call[1] == 5
+    assert len(fake.call[2]) == 11  # Five scope limits plus the TTL.
 
 
 def test_rate_limit_returns_retry_after_when_exceeded(monkeypatch):
@@ -59,6 +58,7 @@ def test_rate_limit_returns_retry_after_when_exceeded(monkeypatch):
         rate_limit_window_seconds=60,
         rate_limit_global_per_window=1,
         rate_limit_user_per_window=1,
+        rate_limit_organization_per_window=1,
         rate_limit_project_per_window=1,
         rate_limit_api_key_per_window=1,
     ))
