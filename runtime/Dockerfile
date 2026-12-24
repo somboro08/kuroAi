@@ -2,6 +2,7 @@ FROM docker:27-cli AS docker-cli
 
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv/runtime
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY runtime/requirements.txt ./requirements.txt
