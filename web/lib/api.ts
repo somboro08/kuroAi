@@ -1,4 +1,4 @@
-import type { AgentTask, AdminAccess, AdminModelItem, AdminModelList, AdminPricingItem, AdminPricingList, ModelCapabilities, AIModel, ApiKey, ModelListItem, Organization, Project, TransactionPage, UsagePage, UsageSummary, User, Wallet, WalletActivitySummary } from "@/lib/types";
+import type { AgentTask, ChatJob, AdminAccess, AdminModelItem, AdminModelList, AdminPricingItem, AdminPricingList, ModelCapabilities, AIModel, ApiKey, ModelListItem, Organization, Project, TransactionPage, UsagePage, UsageSummary, User, Wallet, WalletActivitySummary } from "@/lib/types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
@@ -22,6 +22,8 @@ export const api = {
   createAgentTask: (data: { project_id: string; label?: string; max_budget_fcfa: number; max_iterations?: number }) => request<AgentTask>("/agent-tasks", { method: "POST", body: JSON.stringify(data) }),
   agentTask: (id: string) => request<AgentTask>(`/agent-tasks/${encodeURIComponent(id)}`),
   updateAgentTask: (id: string, status: "completed" | "cancelled") => request<AgentTask>(`/agent-tasks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  queueChatJob: (data: Record<string, unknown>) => request<ChatJob>("/chat/jobs", { method: "POST", body: JSON.stringify(data) }),
+  chatJob: (id: string) => request<ChatJob>(`/chat/jobs/${encodeURIComponent(id)}`),
   adminPricing: () => request<AdminPricingList>("/admin/pricing"),
   adminModels: () => request<AdminModelList>("/admin/models"),
   createAdminModel: (data: { slug: string; display_name: string; provider: "openai" | "anthropic" | "gemini"; context_window: number; active: boolean } & Partial<ModelCapabilities>) => request<AdminModelItem>("/admin/models", { method: "POST", body: JSON.stringify(data) }),
