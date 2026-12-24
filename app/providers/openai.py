@@ -35,9 +35,12 @@ class OpenAIProvider(BaseProvider):
             if chunk.get("id"):
                 yield {"type": "start", "id": chunk["id"]}
             for choice in chunk.get("choices", []):
-                text = (choice.get("delta") or {}).get("content")
+                delta = choice.get("delta") or {}
+                text = delta.get("content")
                 if text:
                     yield {"type": "text", "text": text}
+                for tool_call in delta.get("tool_calls", []) or []:
+                    yield {"type": "tool_call_delta", "tool_call": tool_call}
                 if choice.get("finish_reason"):
                     yield {"type": "finish", "reason": choice["finish_reason"]}
             usage = chunk.get("usage")
