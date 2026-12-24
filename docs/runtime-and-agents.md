@@ -100,9 +100,10 @@ Do not rank models from one aggregate score alone. Track first-pass task success
 
 ## Operational rollout
 
-1. Apply Alembic migrations through `0008_agent_tasks`.
+1. Apply Alembic migrations through `0009_chat_jobs`.
 2. Configure provider keys and non-zero pricing for models you intend to expose.
-3. Mark model capabilities only after provider/model verification.
-4. Test rate limiting, provider retries, circuit opening and concurrency under controlled load.
-5. Enable Redis-backed controls in staging before production.
-6. Benchmark candidate model routes on your own workload and compare cost per successful task.
+3. Start the `worker` service and verify queued jobs reach `succeeded` or `failed`.
+4. Mark model capabilities only after provider/model verification.
+5. Test rate limiting, provider retries, circuit opening and concurrency under controlled load.
+6. Enable Redis-backed controls in staging before production.
+7. Benchmark candidate model routes on your own workload and compare cost per successful task.
