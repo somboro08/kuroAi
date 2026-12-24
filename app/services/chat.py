@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.models.auth import Organization, Project, User
 from app.core.config import get_settings
 from app.models.ai_model import AIModel
+from app.services.model_capabilities import require_active_catalog_model, require_model_capability
 from app.providers.errors import ProviderConfigurationError, ProviderError, ProviderRequestError
 from app.providers.registry import provider_registry
 from app.providers.registry import provider_name_for_model
@@ -42,15 +43,12 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
     uses_tools = bool(data.tools) or any(message.role == "tool" or bool(message.tool_calls) for message in data.messages)
     routing_tools = data.tools or ([{"type": "function"}] if uses_tools else None)
     model_slug = resolve_chat_model(db, data.model, data.messages, routing_tools, data.stream)
-    catalog_model = db.get(AIModel, model_slug)
-    if catalog_model is not None and not catalog_model.active:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model is not active in the catalog")
-    if catalog_model is not None and catalog_model.supports_chat is not True:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Chat support is not verified for this model in the catalog")
-    if data.stream and catalog_model is not None and catalog_model.supports_streaming is not True:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Streaming support is not verified for this model in the catalog")
-    if uses_tools and (catalog_model is None or catalog_model.supports_tools is not True):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is not verified as supported for this model")
+    catalog_model = require_active_catalog_model(db, model_slug)
+    require_model_capability(catalog_model, "supports_chat")
+    if data.stream:
+        require_model_capability(catalog_model, "supports_streaming")
+    if uses_tools:
+        require_model_capability(catalog_model, "supports_tools")
     try:
         provider_name = provider_name_for_model(model_slug)
         provider = provider_registry.get_provider(model_slug)
@@ -175,15 +173,12 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
     routing_tools = data.tools or ([{"type": "function"}] if uses_tools else None)
     model_slug = resolve_chat_model(db, data.model, data.messages, routing_tools, data.stream)
     fallback_slug = resolve_fallback_model(db, model_slug, routing_tools, data.stream)
-    catalog_model = db.get(AIModel, model_slug)
-    if catalog_model is not None and not catalog_model.active:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model is not active in the catalog")
-    if catalog_model is not None and catalog_model.supports_chat is not True:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Chat support is not verified for this model in the catalog")
-    if uses_tools and (catalog_model is None or catalog_model.supports_tools is not True):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is not verified as supported for this model")
-    if data.stream and catalog_model is not None and catalog_model.supports_streaming is not True:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Streaming support is not verified for this model in the catalog")
+    catalog_model = require_active_catalog_model(db, model_slug)
+    require_model_capability(catalog_model, "supports_chat")
+    if uses_tools:
+        require_model_capability(catalog_model, "supports_tools")
+    if data.stream:
+        require_model_capability(catalog_model, "supports_streaming")
     try:
         provider_name = provider_name_for_model(model_slug)
     except ProviderError as exc:
