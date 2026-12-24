@@ -23,7 +23,7 @@ class RuntimeExecutionError(Exception):
 IMAGE_DIGEST_RE = re.compile(r"^.+@sha256:[0-9a-f]{64}$")
 CONTAINER_ID_RE = re.compile(r"^[0-9a-f]{64}$")
 MAX_COMMAND_OUTPUT_BYTES = 256 * 1024
-MAX_COMMAND_STDIN_BYTES = 64 * 1024
+MAX_COMMAND_STDIN_BYTES = 256 * 1024
 
 
 class DockerRuntime:
@@ -240,6 +240,66 @@ class DockerRuntime:
             "timed_out": timed_out,
             "output_limited": output_limited,
         }
+
+
+    @staticmethod
+    def _validate_workspace_file_path(path: str) -> str:
+        from pathlib import PurePosixPath
+
+        if not path or "\\x00" in path or "\\\\" in path:
+            raise ValueError("Invalid workspace file path")
+        candidate = PurePosixPath(path)
+        if candidate.is_absolute() or any(part in {"", ".", ".."} for part in candidate.parts):
+            raise ValueError("File path must be relative to /workspace")
+        normalized = candidate.as_posix()
+        if normalized in {"", "."}:
+            raise ValueError("A file path is required")
+        return normalized
+
+    def write_file(self, container_id: str, path: str, content_base64: str) -> dict:
+        import base64
+
+        safe_path = self._validate_workspace_file_path(path)
+        try:
+            raw = base64.b64decode(content_base64, validate=True)
+        except (ValueError, TypeError) as exc:
+            raise ValueError("File content must be valid base64") from exc
+        if not raw or len(raw) > 192 * 1024:
+            raise ValueError("File content must be between 1 byte and 192 KiB")
+        encoded = base64.b64encode(raw).decode("ascii")
+        result = self.exec_command(
+            container_id,
+            ["/bin/sh", "-c", 'base64 -d > "$1"', "kuroai-file-write", f"/workspace/{safe_path}"],
+            cwd="/workspace",
+            stdin=encoded,
+            timeout_seconds=30,
+            max_output_bytes=1024,
+        )
+        if result["exit_code"] != 0 or result["timed_out"]:
+            raise RuntimeExecutionError("Workspace file could not be written")
+        return {"path": safe_path, "size_bytes": len(raw)}
+
+    def read_file(self, container_id: str, path: str) -> dict:
+        import base64
+
+        safe_path = self._validate_workspace_file_path(path)
+        result = self.exec_command(
+            container_id,
+            ["/bin/sh", "-c", 'base64 "$1"', "kuroai-file-read", f"/workspace/{safe_path}"],
+            cwd="/workspace",
+            timeout_seconds=30,
+            max_output_bytes=MAX_COMMAND_OUTPUT_BYTES,
+        )
+        if result["exit_code"] != 0 or result["timed_out"] or result["output_limited"]:
+            raise RuntimeExecutionError("Workspace file could not be read or exceeds the transfer limit")
+        encoded = result["stdout"].strip()
+        try:
+            raw = base64.b64decode(encoded, validate=False)
+        except (ValueError, TypeError) as exc:
+            raise RuntimeExecutionError("Workspace returned invalid file data") from exc
+        if len(raw) > 192 * 1024:
+            raise RuntimeExecutionError("Workspace file exceeds the transfer limit")
+        return {"path": safe_path, "content_base64": base64.b64encode(raw).decode("ascii"), "size_bytes": len(raw)}
 
     def delete(self, container_id: str) -> None:
         if not CONTAINER_ID_RE.fullmatch(container_id):
