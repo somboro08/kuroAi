@@ -24,3 +24,22 @@ class CreateWorkspaceRequest(BaseModel):
 class WorkspaceResponse(BaseModel):
     id: str
     status: Literal["ready"]
+
+
+class ExecCommandRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    argv: list[str] = Field(min_length=1, max_length=128)
+    cwd: str = Field(default="/workspace", min_length=1, max_length=512)
+    stdin: str = Field(default="", max_length=65536)
+    timeout_seconds: int = Field(default=30, ge=1, le=120)
+    max_output_bytes: int = Field(default=262144, ge=1024, le=262144)
+
+
+class ExecCommandResponse(BaseModel):
+    exit_code: int
+    stdout: str
+    stderr: str
+    duration_ms: int
+    timed_out: bool
+    output_limited: bool
