@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     circuit_breaker_failure_threshold: int = 5
     circuit_breaker_failure_window_seconds: int = 30
     circuit_breaker_open_seconds: int = 20
+    provider_concurrency_enabled: bool = False
+    provider_max_concurrent_requests: int = 20
+    provider_queue_wait_seconds: float = 10.0
+    provider_concurrency_lease_seconds: int = 600
     model_routing_enabled: bool = False
     model_routing_json: str = ""
 
