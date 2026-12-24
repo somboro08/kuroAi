@@ -125,6 +125,32 @@ def create_app(*, engine=None, token: str | None = None) -> FastAPI:
             logger.warning("Workspace file read failed: %s", exc)
             raise HTTPException(status_code=503, detail="Workspace file could not be read") from exc
 
+    @app.post("/v1/workspaces/{runtime_id}/stop", status_code=status.HTTP_204_NO_CONTENT)
+    def stop_workspace(runtime_id: str, _: None = Depends(authenticate)):
+        if not RUNTIME_ID_RE.fullmatch(runtime_id):
+            raise HTTPException(status_code=404, detail="Workspace not found")
+        try:
+            runtime_engine.stop(runtime_id)
+        except RuntimeNotFound as exc:
+            raise HTTPException(status_code=404, detail="Workspace not found") from exc
+        except RuntimeUnavailable as exc:
+            logger.warning("Workspace stop failed: %s", exc)
+            raise HTTPException(status_code=503, detail="Workspace could not be stopped") from exc
+        return None
+
+    @app.post("/v1/workspaces/{runtime_id}/start", status_code=status.HTTP_204_NO_CONTENT)
+    def start_workspace(runtime_id: str, _: None = Depends(authenticate)):
+        if not RUNTIME_ID_RE.fullmatch(runtime_id):
+            raise HTTPException(status_code=404, detail="Workspace not found")
+        try:
+            runtime_engine.start(runtime_id)
+        except RuntimeNotFound as exc:
+            raise HTTPException(status_code=404, detail="Workspace not found") from exc
+        except RuntimeUnavailable as exc:
+            logger.warning("Workspace start failed: %s", exc)
+            raise HTTPException(status_code=503, detail="Workspace could not be started") from exc
+        return None
+
     @app.delete("/v1/workspaces/{runtime_id}", status_code=status.HTTP_204_NO_CONTENT)
     def delete_workspace(runtime_id: str, _: None = Depends(authenticate)):
         if not RUNTIME_ID_RE.fullmatch(runtime_id):

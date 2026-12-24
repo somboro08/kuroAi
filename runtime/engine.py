@@ -72,6 +72,8 @@ class DockerRuntime:
             raise RuntimeUnavailable("A digest-pinned image is required for this template")
 
         name = f"kuroai-ws-{workspace_id.hex}"
+        volume_name = f"kuroai-ws-data-{workspace_id.hex}"
+        self._ensure_workspace_volume(volume_name, workspace_id)
         expires_at = str(int(time.time()) + idle_timeout_seconds)
         args = [
             "create",
@@ -94,7 +96,7 @@ class DockerRuntime:
             "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges:true",
             "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m,uid=10001,gid=10001,mode=0700",
-            "--tmpfs", f"/workspace:rw,nosuid,nodev,size={resources.disk_mb}m,uid=10001,gid=10001,mode=0700",
+            "--mount", f"type=volume,source={volume_name},target=/workspace",
             "--env", "HOME=/tmp",
             "--env", "TMPDIR=/tmp",
             "--env", "PATH=/usr/local/bin:/usr/bin:/bin",
@@ -115,6 +117,41 @@ class DockerRuntime:
                 pass
             raise
         return container_id
+
+    def _ensure_workspace_volume(self, volume_name: str, workspace_id: UUID) -> None:
+        try:
+            managed = self._run("volume", "inspect", "--format", '{{ index .Labels "kuroai.managed" }}', volume_name)
+        except RuntimeUnavailable as exc:
+            if "No such volume" not in str(exc):
+                raise
+            self._run("volume", "create", "--label", "kuroai.managed=true", "--label", f"kuroai.workspace_id={workspace_id}", volume_name)
+            managed = self._run("volume", "inspect", "--format", '{{ index .Labels "kuroai.managed" }}', volume_name)
+        if managed != "true":
+            raise RuntimeConflict("Workspace storage volume is not managed by KuroAI")
+        owner = self._run("volume", "inspect", "--format", '{{ index .Labels "kuroai.workspace_id" }}', volume_name)
+        if owner != str(workspace_id):
+            raise RuntimeConflict("Workspace storage volume belongs to another workspace")
+
+    def _workspace_volume_for_container(self, container_id: str) -> str:
+        workspace_id = self._run("inspect", "--format", '{{ index .Config.Labels "kuroai.workspace_id" }}', container_id)
+        try:
+            parsed = UUID(workspace_id)
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise RuntimeNotFound("Workspace not found") from exc
+        volume_name = f"kuroai-ws-data-{parsed.hex}"
+        self._ensure_existing_managed_volume(volume_name, parsed)
+        return volume_name
+
+    def _ensure_existing_managed_volume(self, volume_name: str, workspace_id: UUID) -> None:
+        try:
+            managed = self._run("volume", "inspect", "--format", '{{ index .Labels "kuroai.managed" }}', volume_name)
+            owner = self._run("volume", "inspect", "--format", '{{ index .Labels "kuroai.workspace_id" }}', volume_name)
+        except RuntimeUnavailable as exc:
+            if "No such volume" in str(exc):
+                return
+            raise
+        if managed != "true" or owner != str(workspace_id):
+            raise RuntimeNotFound("Workspace not found")
 
     def _assert_managed_workspace(self, container_id: str) -> None:
         if not CONTAINER_ID_RE.fullmatch(container_id):
@@ -327,11 +364,26 @@ class DockerRuntime:
         except RuntimeNotFound:
             # Runtime TTL cleanup and control-plane cleanup may race; DELETE stays idempotent.
             return
+        volume_name = self._workspace_volume_for_container(container_id)
         try:
             self._run("rm", "-f", container_id)
         except RuntimeUnavailable as exc:
             if "No such container" not in str(exc):
                 raise
+        if volume_name:
+            try:
+                self._run("volume", "rm", volume_name)
+            except RuntimeUnavailable as exc:
+                if "No such volume" not in str(exc):
+                    raise
+
+    def stop(self, container_id: str) -> None:
+        self._assert_managed_workspace(container_id)
+        self._run("stop", "--time", "10", container_id)
+
+    def start(self, container_id: str) -> None:
+        self._assert_managed_workspace(container_id)
+        self._run("start", container_id)
 
     def cleanup_expired(self) -> int:
         ids = self._run("ps", "-aq", "--filter", "label=kuroai.managed=true").splitlines()

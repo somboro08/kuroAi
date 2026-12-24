@@ -179,13 +179,38 @@ def stop_agent_workspace(db: Session, user, workspace_id: UUID) -> AgentWorkspac
 
     if workspace.runtime_id:
         base_url, token = _runtime_config()
-        _runtime_request("DELETE", f"/v1/workspaces/{workspace.runtime_id}", base_url, token)
+        _runtime_request("POST", f"/v1/workspaces/{workspace.runtime_id}/stop", base_url, token)
 
     workspace.status = "stopped"
     workspace.stopped_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(workspace)
     return workspace
+
+
+def start_agent_workspace(db: Session, user, workspace_id: UUID) -> AgentWorkspace:
+    workspace = db.scalar(select(AgentWorkspace).join(AgentTask, AgentWorkspace.task_id == AgentTask.id).where(AgentWorkspace.id == workspace_id, AgentWorkspace.created_by == user.id, AgentTask.created_by == user.id).with_for_update())
+    if workspace is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
+    if workspace.status == "ready":
+        return workspace
+    if workspace.status != "stopped" or not workspace.runtime_id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Workspace cannot be resumed")
+    task = db.get(AgentTask, workspace.task_id)
+    if task is None or task.status != "active":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
+    base_url, token = _runtime_config()
+    _runtime_request("POST", f"/v1/workspaces/{workspace.runtime_id}/start", base_url, token)
+    now = datetime.now(timezone.utc)
+    workspace.status = "ready"
+    workspace.stopped_at = None
+    workspace.last_activity_at = now
+    workspace.expires_at = now + timedelta(seconds=workspace.idle_timeout_seconds)
+    db.commit()
+    db.refresh(workspace)
+    return workspace
+
+
 
 
 

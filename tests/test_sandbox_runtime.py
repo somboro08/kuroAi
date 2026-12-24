@@ -122,6 +122,9 @@ def test_docker_runtime_always_requests_gvisor_without_shell_interpolation(monke
         calls.append((args, kwargs))
         if args[1:3] == ["info", "--format"]:
             return SimpleNamespace(returncode=0, stdout='{"runsc":{"path":"runsc"}}', stderr="")
+        if args[1:3] == ["volume", "inspect"]:
+            value = "true" if "kuroai.managed" in args[3] else str(workspace_id)
+            return SimpleNamespace(returncode=0, stdout=value, stderr="")
         if args[1] == "create":
             return SimpleNamespace(returncode=0, stdout="c" * 64, stderr="")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -148,6 +151,8 @@ def test_docker_runtime_always_requests_gvisor_without_shell_interpolation(monke
     assert "--pids-limit" in create_args
     assert "--memory-swap" in create_args
     assert "--publish" not in create_args and "-p" not in create_args
+    assert "--mount" in create_args
+    assert create_args[create_args.index("--mount") + 1] == f"type=volume,source=kuroai-ws-data-{workspace_id.hex},target=/workspace"
     assert kwargs_not_shell(calls)
 
 
@@ -415,3 +420,23 @@ def test_docker_runtime_only_executes_inside_managed_containers(monkeypatch):
         pass
     else:
         raise AssertionError("Unmanaged containers must not receive commands")
+
+
+def test_runtime_stop_and_start_keep_workspace_volume():
+    class LifecycleRuntime(FakeRuntime):
+        def __init__(self):
+            super().__init__()
+            self.stopped = []
+            self.started = []
+        def stop(self, runtime_id):
+            self.stopped.append(runtime_id)
+        def start(self, runtime_id):
+            self.started.append(runtime_id)
+    runtime = LifecycleRuntime()
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    headers = {"Authorization": "Bearer runtime-secret"}
+    runtime_id = "a" * 64
+    stopped = client.post(f"/v1/workspaces/{runtime_id}/stop", headers=headers)
+    started = client.post(f"/v1/workspaces/{runtime_id}/start", headers=headers)
+    assert stopped.status_code == 204 and started.status_code == 204
+    assert runtime.stopped == [runtime_id] and runtime.started == [runtime_id]

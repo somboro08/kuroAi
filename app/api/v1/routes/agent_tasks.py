@@ -22,6 +22,7 @@ from app.services.agent_workspaces import (
     get_agent_workspace,
     list_agent_workspaces,
     stop_agent_workspace,
+    start_agent_workspace,
     execute_agent_workspace_command,
     read_agent_workspace_file,
     write_agent_workspace_file,
@@ -96,6 +97,14 @@ def delete_workspace(workspace_id: UUID, principal: CurrentPrincipal, db: DbSess
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
     return stop_agent_workspace(db, principal.user, workspace_id)
 
+
+@router.post("/workspaces/{workspace_id}/start", response_model=AgentWorkspaceResponse, summary="Resume a stopped workspace with its persistent files")
+async def start_workspace(workspace_id: UUID, principal: CurrentPrincipal, db: DbSession) -> AgentWorkspaceResponse:
+    workspace = get_agent_workspace(db, principal.user, workspace_id)
+    if principal.project_id is not None and principal.project_id != workspace.project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
+    await enforce_request_limits(principal, workspace.project_id, db)
+    return start_agent_workspace(db, principal.user, workspace_id)
 
 @router.post("/workspaces/{workspace_id}/exec", response_model=AgentWorkspaceExecResponse, summary="Execute a bounded command in an agent workspace")
 async def execute_workspace(
