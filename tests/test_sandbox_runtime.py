@@ -45,7 +45,7 @@ def test_runtime_creates_workspace_only_after_authentication():
         json=payload(),
         headers={"Authorization": "Bearer runtime-secret"},
     )
-    assert response.status_code == 201
+    assert response.status_code == 201, response.text
     assert response.json() == {"id": "a" * 64, "status": "ready"}
     assert len(runtime.created) == 1
 
@@ -95,7 +95,7 @@ def test_runtime_fails_closed_when_gvisor_is_not_ready():
         json=payload(),
         headers={"Authorization": "Bearer runtime-secret"},
     )
-    assert response.status_code == 503
+    assert response.status_code == 503, response.text
 
 
 def test_docker_runtime_requires_runsc_and_digest_pinned_images(monkeypatch):
