@@ -1,4 +1,4 @@
-import type { AIModel, ApiKey, ModelListItem, Organization, Project, TransactionPage, UsagePage, UsageSummary, User, Wallet, WalletActivitySummary } from "@/lib/types";
+import type { AdminAccess, AdminPricingItem, AdminPricingList, AIModel, ApiKey, ModelListItem, Organization, Project, TransactionPage, UsagePage, UsageSummary, User, Wallet, WalletActivitySummary } from "@/lib/types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
@@ -18,6 +18,9 @@ export const api = {
   register: (fullname: string, email: string, password: string) => request<User>("/auth/register", { method: "POST", body: JSON.stringify({ fullname, email, password }) }),
   me: () => request<User>("/auth/me"),
   health: () => request<{ status: string }>("/health"),
+  adminAccess: () => request<AdminAccess>("/admin/access"),
+  adminPricing: () => request<AdminPricingList>("/admin/pricing"),
+  updateAdminPricing: (modelSlug: string, data: { input_fcfa_per_million: string; output_fcfa_per_million: string; active: boolean }) => request<AdminPricingItem>(`/admin/pricing/${encodeURIComponent(modelSlug)}`, { method: "PUT", body: JSON.stringify(data) }),
   wallet: (organizationId?: string) => request<Wallet>(`/wallet${organizationId ? `?organization_id=${encodeURIComponent(organizationId)}` : ""}`),
   walletSummary: (organizationId?: string) => request<WalletActivitySummary>(`/wallet/summary${organizationId ? `?organization_id=${encodeURIComponent(organizationId)}` : ""}`),
   usageSummary: (projectId?: string) => request<UsageSummary>(`/usage/summary${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`),
