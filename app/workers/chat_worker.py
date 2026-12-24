@@ -6,7 +6,6 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from redis.exceptions import ResponseError, RedisError
-from sqlalchemy.orm import Session
 
 from app.core.redis import get_redis
 from app.db.session import SessionLocal
