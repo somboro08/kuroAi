@@ -11,6 +11,7 @@ export default function ModelsPage() {
   const [search, setSearch] = useState("");
   const [provider, setProvider] = useState("all");
   const providers = useMemo(() => [...new Set((models.data ?? []).map(model => model.provider))].sort(), [models.data]);
+  const hasUnpricedModels = (models.data ?? []).some(model => Number(model.input_price) <= 0 || Number(model.output_price) <= 0);
   const filtered = useMemo(() => (models.data ?? []).filter(model => {
     const term = search.trim().toLowerCase();
     const matchesSearch = !term || [model.display_name, model.slug, model.provider].some(value => value.toLowerCase().includes(term));
@@ -22,6 +23,7 @@ export default function ModelsPage() {
 
   return <>
     <PageHeader eyebrow="Catalogue" title="Modèles" description={`${models.data?.length ?? 0} modèles actifs exposés par votre instance KuroAI.`} />
+    {hasUnpricedModels && <p role="status" className="mb-4 border-l-2 border-[#c58a25] bg-[#fcf8ee] px-3 py-2.5 text-xs leading-5 text-[#805a00]">La tarification de certains modèles n’est pas configurée. Les appels facturables concernés sont refusés jusqu’à ce que leurs prix en FCFA soient définis sur le serveur.</p>}
     <div className="mb-4 flex flex-col gap-3 sm:flex-row">
       <label className="relative min-w-0 flex-1"><span className="sr-only">Rechercher un modèle</span><Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Rechercher par nom, identifiant ou fournisseur" className="h-10 w-full rounded-md border border-line bg-white pl-9 pr-3 text-sm outline-none focus:border-accent" /></label>
       <label className="sm:w-48"><span className="sr-only">Filtrer par fournisseur</span><select value={provider} onChange={event => setProvider(event.target.value)} className="h-10 w-full rounded-md border border-line bg-white px-3 text-sm outline-none focus:border-accent"><option value="all">Tous les fournisseurs</option>{providers.map(item => <option key={item} value={item}>{item.charAt(0).toUpperCase() + item.slice(1)}</option>)}</select></label>
