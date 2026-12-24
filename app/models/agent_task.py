@@ -20,6 +20,7 @@ class AgentTask(Base):
     max_budget_fcfa: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
     spent_fcfa: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, default=Decimal("0"))
     reserved_fcfa: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, default=Decimal("0"))
+    tool_cost_fcfa: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, default=Decimal("0"))
     max_iterations: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
     iteration_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="active", index=True)
