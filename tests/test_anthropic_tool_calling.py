@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from pydantic import SecretStr
 
-from app.providers import anthropic as anthropic_module
+from app.providers import anthropic as anthropic_module, keyring
 from app.providers.anthropic import AnthropicProvider, _convert_messages
 
 
@@ -41,7 +41,10 @@ def test_anthropic_normalizes_tool_use_response(monkeypatch):
         anthropic_base_url="https://api.anthropic.com/v1",
     ))
     monkeypatch.setattr(anthropic_module, "post_json", fake_post_json)
-    monkeypatch.setattr(anthropic_module, "get_provider_api_key", lambda provider: "test-key")
+    monkeypatch.setattr(keyring, "get_settings", lambda: SimpleNamespace(
+        anthropic_api_keys="",
+        anthropic_api_key=SecretStr("test-key"),
+    ))
 
     async def run():
         provider = AnthropicProvider()
