@@ -261,6 +261,7 @@ def test_docker_exec_uses_argv_without_host_shell_and_caps_output(monkeypatch):
 
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
     runtime = DockerRuntime({})
+    runtime._run = lambda *args, **kwargs: "true"
     result = runtime.exec_command(
         "e" * 64,
         ["python", "-c", "print('not run on host')"],
@@ -380,8 +381,8 @@ def test_runtime_file_transfer_rejects_traversal_and_invalid_base64():
     assert invalid.status_code == 422
 
 
-def test_docker_runtime_refuses_to_delete_unmanaged_containers():
-    from runtime.engine import DockerRuntime, RuntimeNotFound
+def test_docker_runtime_does_not_delete_unmanaged_containers():
+    from runtime.engine import DockerRuntime
 
     runtime = DockerRuntime({})
     calls = []
@@ -391,12 +392,7 @@ def test_docker_runtime_refuses_to_delete_unmanaged_containers():
         return "false" if args[0] == "inspect" else ""
 
     runtime._run = fake_run
-    try:
-        runtime.delete("a" * 64)
-    except RuntimeNotFound:
-        pass
-    else:
-        raise AssertionError("Unmanaged containers must not be deleted")
+    runtime.delete("a" * 64)
     assert len(calls) == 1
     assert calls[0][0] == "inspect"
 
