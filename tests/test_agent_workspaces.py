@@ -347,3 +347,21 @@ def test_stopped_workspace_can_resume_with_same_runtime_volume(monkeypatch):
         assert resumed.status == "ready" and resumed.runtime_id == "runner-resume"
         assert resumed.stopped_at is None
         assert calls[-1] == ("POST", "/v1/workspaces/runner-resume/start")
+
+
+def test_stopped_workspace_gets_retention_deadline_and_is_deleted_afterward(monkeypatch):
+    engine = make_db()
+    calls = []
+    monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
+    monkeypatch.setattr(workspace_service, "_runtime_request", lambda method, path, base, token, payload=None: (calls.append((method, path)) or ({"id": "runner-retained", "status": "ready"} if method == "POST" else {})))
+    with Session(engine) as db:
+        user, task = setup_task(db)
+        workspace = workspace_service.create_agent_workspace(db, user, task.id, AgentWorkspaceCreate())
+        stopped = workspace_service.stop_agent_workspace(db, user, workspace.id)
+        assert stopped.status == "stopped"
+        assert stopped.expires_at > stopped.stopped_at
+        stopped.expires_at = stopped.stopped_at - timedelta(seconds=1)
+        db.commit()
+        assert workspace_service.cleanup_expired_agent_workspaces(db) == 1
+        assert workspace.status == "expired"
+        assert calls[-1] == ("DELETE", "/v1/workspaces/runner-retained")

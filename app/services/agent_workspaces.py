@@ -23,6 +23,9 @@ from app.schemas.agent_workspaces import (
 from app.services.agent_tasks import get_agent_task
 
 
+STOPPED_WORKSPACE_RETENTION_SECONDS = 24 * 60 * 60
+
+
 def _runtime_config() -> tuple[str, str]:
     settings = get_settings()
     base_url = settings.sandbox_runtime_url.strip().rstrip("/")
@@ -70,7 +73,7 @@ def create_agent_workspace(
     active = db.scalar(
         select(AgentWorkspace).where(
             AgentWorkspace.task_id == task.id,
-            AgentWorkspace.status.in_(("provisioning", "ready")),
+            AgentWorkspace.status.in_(("provisioning", "ready", "stopped")),
         )
     )
     if active is not None:
@@ -181,8 +184,10 @@ def stop_agent_workspace(db: Session, user, workspace_id: UUID) -> AgentWorkspac
         base_url, token = _runtime_config()
         _runtime_request("POST", f"/v1/workspaces/{workspace.runtime_id}/stop", base_url, token)
 
+    now = datetime.now(timezone.utc)
     workspace.status = "stopped"
-    workspace.stopped_at = datetime.now(timezone.utc)
+    workspace.stopped_at = now
+    workspace.expires_at = now + timedelta(seconds=STOPPED_WORKSPACE_RETENTION_SECONDS)
     db.commit()
     db.refresh(workspace)
     return workspace
@@ -196,12 +201,17 @@ def start_agent_workspace(db: Session, user, workspace_id: UUID) -> AgentWorkspa
         return workspace
     if workspace.status != "stopped" or not workspace.runtime_id:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Workspace cannot be resumed")
+    now = datetime.now(timezone.utc)
+    expires_at = workspace.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at <= now:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Workspace retention period has expired")
     task = db.get(AgentTask, workspace.task_id)
     if task is None or task.status != "active":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
     base_url, token = _runtime_config()
     _runtime_request("POST", f"/v1/workspaces/{workspace.runtime_id}/start", base_url, token)
-    now = datetime.now(timezone.utc)
     workspace.status = "ready"
     workspace.stopped_at = None
     workspace.last_activity_at = now
@@ -283,7 +293,7 @@ def read_agent_workspace_file(
 
 
 def cleanup_expired_agent_workspaces(db: Session, *, batch_size: int = 25) -> int:
-    """Stop expired external workspaces; leave failures eligible for the next retry."""
+    """Permanently delete expired workspaces and retained stopped workspaces; retry failures."""
     now = datetime.now(timezone.utc)
     expired = list(
         db.scalars(
