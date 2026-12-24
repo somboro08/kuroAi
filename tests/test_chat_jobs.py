@@ -1,14 +1,11 @@
 import asyncio
-from types import SimpleNamespace
-from uuid import uuid4
-
 import pytest
 from fastapi import HTTPException
+from redis.exceptions import RedisError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import RequestPrincipal
-from app.core import redis as redis_module
 from app.models.auth import Organization, Project, User
 from app.models.base import Base
 from app.models.chat_job import ChatJob
@@ -63,7 +60,7 @@ def test_enqueue_chat_job_persists_request_and_publishes_message(monkeypatch):
 
 def test_enqueue_chat_job_marks_failed_if_redis_is_unavailable(monkeypatch):
     engine = make_db()
-    fake = FakeRedis(error=redis_module.RedisError("offline"))
+    fake = FakeRedis(error=RedisError("offline"))
     monkeypatch.setattr(chat_jobs, "get_redis", lambda: fake)
     with Session(engine) as db:
         principal, project = setup_principal(db)
