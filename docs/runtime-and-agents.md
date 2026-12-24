@@ -2,7 +2,7 @@
 
 ## Architecture boundary
 
-KuroAI is the model gateway and billing/control plane. It stores provider credentials on the server, selects provider adapters, enforces quotas, records token usage and charges the project wallet. A coding-agent client remains responsible for repository access, file changes, terminal commands, tests, Git operations and the user approval flow.
+KuroAI is the model gateway and billing/control plane. It stores provider credentials on the server, selects provider adapters, enforces quotas, records token usage and charges the project wallet. Before chat, streaming or embedding calls, it atomically reserves estimated wallet funds under a row lock; concurrent requests therefore cannot spend the same available balance. A coding-agent client remains responsible for repository access, file changes, terminal commands, tests, Git operations and the user approval flow.
 
 KuroAI does **not** execute arbitrary tool arguments or shell commands. Run those tools in a separate isolated workspace/container controlled by the coding-agent runtime. Use workspace-scoped filesystem access, a command allowlist, non-root users, CPU/memory/time limits, restricted network egress, no production secrets by default, and an auditable approval boundary for destructive operations.
 
@@ -63,7 +63,7 @@ Typical loop:
 6. Continue the conversation until the agent finishes or the task budget/iteration limit is reached.
 7. Mark the task `completed` or `cancelled` using `PATCH /api/v1/agent-tasks/{id}`.
 
-Task budgets reserve an estimated cost before a model call, settle against actual token usage afterwards, and count failed attempts toward the iteration limit. The project wallet remains the final billing authority. Usage records include task ID and tool-call count. Agent task summaries include model spend, reported tool spend, and total budget usage. Tool execution costs are self-reported by the agent runtime and must not be treated as independently metered. Tool calls are model outputs; KuroAI does not execute them.
+Task budgets reserve an estimated cost before a model call, settle against actual token usage afterwards, and count failed attempts toward the iteration limit. Independently, wallet reservations protect the organization balance across concurrent chat, streaming and embedding requests. A successful request releases its hold and records the actual debit; provider failures and cancellations release the hold without charging. The reservation lease expires after 24 hours and expired holds are released lazily during a new reservation or wallet-summary read. The wallet summary exposes gross balance, reserved funds and spendable balance separately. If actual usage exceeds the reservation and other outstanding holds leave insufficient funds, KuroAI charges only the amount still available and records the uncollected remainder in reservation metadata; operators should monitor this edge case and tune estimation conservatively. The project wallet remains the final billing authority. Usage records include task ID and tool-call count. Agent task summaries include model spend, reported tool spend, and total budget usage. Tool execution costs are self-reported by the agent runtime and must not be treated as independently metered. Tool calls are model outputs; KuroAI does not execute them.
 
 ## Cost and context discipline
 
@@ -103,7 +103,7 @@ Do not rank models from one aggregate score alone. Track first-pass task success
 
 ## Operational rollout
 
-1. Apply Alembic migrations through `0010_agent_tool_runs`.
+1. Apply Alembic migrations through `0011_wallet_reservations`.
 2. Configure provider keys and non-zero pricing for models you intend to expose.
 3. Start the `worker` service and verify queued jobs reach `succeeded` or `failed`.
 4. Mark model capabilities only after provider/model verification.
