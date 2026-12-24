@@ -300,7 +300,7 @@ def cleanup_expired_agent_workspaces(db: Session, *, batch_size: int = 25) -> in
             select(AgentWorkspace)
             .where(
                 AgentWorkspace.expires_at <= now,
-                AgentWorkspace.status.in_(("provisioning", "ready")),
+                AgentWorkspace.status.in_(("provisioning", "ready", "stopped")),
             )
             .order_by(AgentWorkspace.expires_at.asc())
             .limit(batch_size)
