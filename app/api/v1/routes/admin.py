@@ -14,9 +14,9 @@ def admin_access(user: CurrentUser) -> AdminAccessResponse:
 
 
 @router.get("/pricing", response_model=AdminPricingList, summary="List model pricing rules")
-def list_pricing(_: CurrentUser = None, db: DbSession = None) -> AdminPricingList:
+def list_pricing(user: CurrentUser, db: DbSession) -> AdminPricingList:
     # Authorization is enforced before exposing any platform-wide pricing data.
-    require_platform_admin(_)
+    require_platform_admin(user)
     rows = db.execute(
         select(AIModel, PricingRule)
         .outerjoin(
