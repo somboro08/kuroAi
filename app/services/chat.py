@@ -12,7 +12,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.models.auth import Organization, Project, User
 from app.core.config import get_settings
-from app.models.ai_model import AIModel
 from app.services.model_capabilities import require_active_catalog_model, require_model_capability
 from app.providers.errors import ProviderConfigurationError, ProviderError, ProviderRequestError
 from app.providers.registry import provider_registry
