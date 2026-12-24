@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, status
 
 from app.api.dependencies import CurrentPrincipal, DbSession
 from app.schemas.agent_tasks import AgentTaskCreate, AgentTaskResponse, AgentTaskStatusUpdate
@@ -47,7 +47,6 @@ def read_tool_runs(task_id: UUID, principal: CurrentPrincipal, db: DbSession) ->
 async def create_workspace(task_id: UUID, data: AgentWorkspaceCreate, principal: CurrentPrincipal, db: DbSession) -> AgentWorkspaceResponse:
     task = get_agent_task(db, principal.user, task_id)
     if principal.project_id is not None and principal.project_id != task.project_id:
-        from fastapi import HTTPException, status
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent task not found")
     await enforce_request_limits(principal, task.project_id, db)
     return create_agent_workspace(db, principal.user, task_id, data)
