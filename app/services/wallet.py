@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import case, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.ai_model import AIModel
@@ -32,17 +33,22 @@ def get_or_create_wallet(db: Session, organization_id: UUID) -> Wallet:
     if wallet is None:
         wallet = Wallet(organization_id=organization_id)
         db.add(wallet)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            wallet = db.scalar(select(Wallet).where(Wallet.organization_id == organization_id))
+        if wallet is None:
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Unable to initialize organization wallet")
         db.refresh(wallet)
     return wallet
 
 
 def _locked_wallet(db: Session, organization_id: UUID) -> Wallet:
+    get_or_create_wallet(db, organization_id)
     wallet = db.scalar(select(Wallet).where(Wallet.organization_id == organization_id).with_for_update())
     if wallet is None:
-        wallet = Wallet(organization_id=organization_id)
-        db.add(wallet)
-        db.flush()
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wallet not found")
     return wallet
 
 
