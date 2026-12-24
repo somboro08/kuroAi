@@ -306,3 +306,29 @@ def test_workspace_exec_rejects_non_owner_and_non_ready_workspace(monkeypatch):
                 db, other, workspace.id, AgentWorkspaceExecRequest(argv=["id"]),
             )
         assert error.value.status_code == 404
+
+
+def test_workspace_heartbeat_renews_idle_lease_and_rejects_expired(monkeypatch):
+    engine = make_db()
+    monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
+    monkeypatch.setattr(
+        workspace_service,
+        "_runtime_request",
+        lambda *args, **kwargs: {"id": "runner-heartbeat", "status": "ready"},
+    )
+    from datetime import datetime, timedelta, timezone
+
+    with Session(engine) as db:
+        user, task = setup_task(db)
+        workspace = workspace_service.create_agent_workspace(db, user, task.id, AgentWorkspaceCreate(idle_timeout_seconds=900))
+        previous_expiry = workspace.expires_at
+        renewed = workspace_service.heartbeat_agent_workspace(db, user, workspace.id)
+        assert renewed.last_activity_at is not None
+        assert renewed.expires_at > previous_expiry
+        assert renewed.expires_at - renewed.last_activity_at == timedelta(seconds=900)
+
+        renewed.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
+        with pytest.raises(HTTPException) as error:
+            workspace_service.heartbeat_agent_workspace(db, user, workspace.id)
+        assert error.value.status_code == 410
