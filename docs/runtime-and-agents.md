@@ -17,7 +17,7 @@ Key rotation is not a way to evade provider terms, quotas or billing controls. K
 ## Gateway protections
 
 The gateway now has:
-- Redis fixed-window request limits across global, user, project and API-key scopes.
+- Redis fixed-window request limits across global, user, organization, project and API-key scopes.
 - Bounded provider retries for network failures, 429 and 5xx responses. Streaming is retried only before any stream data is emitted, preventing duplicate partial output.
 - Redis-backed provider circuit breakers. 429 responses do not count as provider-health failures.
 - Optional distributed provider concurrency slots with a bounded wait, to smooth bursts before a request is sent upstream.
