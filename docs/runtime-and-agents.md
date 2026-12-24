@@ -70,7 +70,7 @@ Task budgets reserve an estimated cost before a model call, settle against actua
 - Use a smaller model for classification, extraction and simple edits only when your benchmark shows acceptable quality.
 - Reserve frontier models for difficult planning, architecture and high-risk changes.
 - Use task budgets and iteration caps for agent loops; do not rely only on wallet balance.
-- Provider-native prompt caching can reduce upstream input cost when supported by a provider/model. It is not represented as a universal KuroAI cache yet; do not assume every provider or request is cacheable.
+- Provider-native prompt caching is separate from KuroAI's exact response cache and remains provider/model-specific; do not assume every provider or request is cacheable.
 
 ## Benchmarking robustness
 
