@@ -105,9 +105,10 @@ Do not rank models from one aggregate score alone. Track first-pass task success
 
 ## Operational rollout
 
-1. Apply Alembic migrations through `0011_wallet_reservations`.
+1. Apply Alembic migrations through `0012_agent_workspaces`.
 2. Configure provider keys and non-zero pricing for models you intend to expose.
 3. Start the `worker` service and verify queued jobs reach `succeeded` or `failed`.
+4. Before enabling workspace creation, deploy a separate sandbox runtime that implements the documented private HTTP contract and passes isolation, egress, resource-limit, timeout and cleanup tests. Set `SANDBOX_RUNTIME_URL` and `SANDBOX_RUNTIME_TOKEN` only in the API service environment. The workspace control plane returns 503 until both are configured.
 4. Mark model capabilities only after provider/model verification.
 5. Test rate limiting, provider retries, circuit opening and concurrency under controlled load.
 6. Enable Redis-backed controls in staging before production.
