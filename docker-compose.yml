@@ -29,6 +29,28 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
+  runtime:
+    build:
+      context: .
+      dockerfile: runtime/Dockerfile
+    profiles: ["sandbox"]
+    environment:
+      RUNTIME_API_TOKEN: ${SANDBOX_RUNTIME_TOKEN:?Set SANDBOX_RUNTIME_TOKEN before enabling the sandbox profile}
+      RUNTIME_IMAGE_PYTHON: ${RUNTIME_IMAGE_PYTHON:?Set a digest-pinned Python image}
+      RUNTIME_IMAGE_NODE: ${RUNTIME_IMAGE_NODE:?Set a digest-pinned Node image}
+      RUNTIME_IMAGE_GO: ${RUNTIME_IMAGE_GO:?Set a digest-pinned Go image}
+    expose:
+      - "8081"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
   db:
     image: postgres:16-alpine
     environment:
