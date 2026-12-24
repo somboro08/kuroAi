@@ -137,3 +137,12 @@ async def read_workspace_file(
     await enforce_request_limits(principal, workspace.project_id, db)
     return read_agent_workspace_file(db, principal.user, workspace_id, data)
 
+
+
+@router.post("/workspaces/{workspace_id}/heartbeat", response_model=AgentWorkspaceResponse, summary="Renew an active workspace idle lease")
+async def heartbeat_workspace(workspace_id: UUID, principal: CurrentPrincipal, db: DbSession) -> AgentWorkspaceResponse:
+    workspace = get_agent_workspace(db, principal.user, workspace_id)
+    if principal.project_id is not None and principal.project_id != workspace.project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
+    await enforce_request_limits(principal, workspace.project_id, db)
+    return heartbeat_agent_workspace(db, principal.user, workspace_id)
