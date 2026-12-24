@@ -112,7 +112,10 @@ async def run_worker() -> None:
                 count=10,
             )
             for message_id, fields in reclaimed[1]:
-                await process_message(client, message_id, fields)
+                try:
+                    await process_message(client, message_id, fields)
+                except Exception:
+                    logger.exception("Failed to process reclaimed chat job message")
 
             batches = await client.xreadgroup(
                 GROUP,
@@ -123,7 +126,10 @@ async def run_worker() -> None:
             )
             for _, messages in batches:
                 for message_id, fields in messages:
-                    await process_message(client, message_id, fields)
+                    try:
+                        await process_message(client, message_id, fields)
+                    except Exception:
+                        logger.exception("Failed to process chat job message")
         except RedisError:
             logger.exception("Redis queue unavailable; worker will retry")
             await asyncio.sleep(2)
