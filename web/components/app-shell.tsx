@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, BookOpen, Boxes, Building2, CreditCard, KeyRound, LayoutDashboard, LogOut, Menu, Receipt, X, Zap, FolderKanban } from "lucide-react";
+import { BarChart3, BookOpen, Boxes, Building2, CreditCard, KeyRound, LayoutDashboard, LogOut, Menu, Receipt, X, Zap, FolderKanban, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -23,7 +23,7 @@ const groups = [
 ];
 
 const pageNames: Record<string, string> = {
-  dashboard: "Accueil", projects: "Projets", usage: "Consommation", models: "Modèles",
+  dashboard: "Accueil", projects: "Projets", usage: "Consommation", models: "Modèles", admin: "Administration",
   organizations: "Organisations", wallet: "Portefeuille", transactions: "Transactions", "api-keys": "Clés API", documentation: "Documentation",
 };
 
@@ -34,6 +34,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const me = useQuery({ queryKey: ["me"], queryFn: api.me, retry: false });
   const health = useQuery({ queryKey: ["api-health"], queryFn: api.health, staleTime: 15_000, retry: false, refetchInterval: 30_000 });
+  const adminAccess = useQuery({ queryKey: ["admin-access"], queryFn: api.adminAccess, retry: false });
 
   useEffect(() => {
     if (!localStorage.getItem("kuroai_token")) router.replace("/login");
@@ -85,6 +86,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <div className="mt-auto space-y-1 border-t border-line pt-3">
+        {adminAccess.data?.is_admin && <Link href="/admin/pricing" onClick={() => setOpen(false)} className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] ${pathname.startsWith("/admin") ? "bg-[#fff0eb] font-medium text-accent" : "text-muted hover:bg-secondary hover:text-ink"}`}><Settings size={16} />Administration</Link>}
         <Link href="/documentation" onClick={() => setOpen(false)} className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] ${pathname === "/documentation" ? "bg-secondary text-ink" : "text-muted hover:bg-secondary hover:text-ink"}`}><BookOpen size={16} />Documentation</Link>
         <button onClick={logout} className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-muted hover:bg-secondary hover:text-danger"><LogOut size={16} />Déconnexion</button>
         <div className="mt-3 flex items-center gap-2.5 border-t border-line px-2 pt-3">
