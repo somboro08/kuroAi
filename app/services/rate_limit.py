@@ -4,10 +4,13 @@ from uuid import UUID
 
 from fastapi import HTTPException, status
 from redis.exceptions import RedisError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.api.dependencies import RequestPrincipal
 from app.core.config import get_settings
 from app.core.redis import get_redis
+from app.models.auth import Organization, Project
 
 _INCREMENT_SCRIPT = """
 local ttl = tonumber(ARGV[#KEYS + 1])
@@ -21,7 +24,7 @@ return exceeded
 """
 
 
-async def enforce_request_limits(principal: RequestPrincipal, project_id: UUID | None = None) -> None:
+async def enforce_request_limits(principal: RequestPrincipal, project_id: UUID | None = None, db: Session | None = None) -> None:
     settings = get_settings()
     if not settings.rate_limit_enabled:
         return
@@ -32,6 +35,15 @@ async def enforce_request_limits(principal: RequestPrincipal, project_id: UUID |
     keys = [f"kuroai:rl:global:{window_id}", f"kuroai:rl:user:{principal.user.id}:{window_id}"]
     limits = [settings.rate_limit_global_per_window, settings.rate_limit_user_per_window]
     effective_project = project_id or principal.project_id
+    if effective_project is not None and db is not None:
+        organization_id = db.scalar(
+            select(Organization.id)
+            .join(Project, Project.organization_id == Organization.id)
+            .where(Project.id == effective_project)
+        )
+        if organization_id is not None:
+            keys.append(f"kuroai:rl:organization:{organization_id}:{window_id}")
+            limits.append(settings.rate_limit_organization_per_window)
     if effective_project is not None:
         keys.append(f"kuroai:rl:project:{effective_project}:{window_id}")
         limits.append(settings.rate_limit_project_per_window)
