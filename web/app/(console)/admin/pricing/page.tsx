@@ -10,7 +10,7 @@ import { Card, EmptyState, ErrorState, LoadingSkeleton, PageHeader, StatusBadge,
 type Draft = { input: string; output: string; active: boolean };
 
 function isValidAmount(value: string): boolean {
-  return /^(?:\\d{1,12})(?:\\.\\d{1,6})?$/.test(value.trim());
+  return /^(?:\d{1,12})(?:\.\d{1,6})?$/.test(value.trim());
 }
 
 function toDraft(item: AdminPricingItem): Draft {
