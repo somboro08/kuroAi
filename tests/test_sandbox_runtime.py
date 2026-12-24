@@ -378,3 +378,40 @@ def test_runtime_file_transfer_rejects_traversal_and_invalid_base64():
     )
     assert traversal.status_code == 422
     assert invalid.status_code == 422
+
+
+def test_docker_runtime_refuses_to_delete_unmanaged_containers():
+    from runtime.engine import DockerRuntime, RuntimeNotFound
+
+    runtime = DockerRuntime({})
+    calls = []
+
+    def fake_run(*args, **kwargs):
+        calls.append(args)
+        return "false" if args[0] == "inspect" else ""
+
+    runtime._run = fake_run
+    try:
+        runtime.delete("a" * 64)
+    except RuntimeNotFound:
+        pass
+    else:
+        raise AssertionError("Unmanaged containers must not be deleted")
+    assert len(calls) == 1
+    assert calls[0][0] == "inspect"
+
+
+def test_docker_runtime_only_executes_inside_managed_containers(monkeypatch):
+    import subprocess
+    import sys
+
+    from runtime.engine import DockerRuntime, RuntimeNotFound
+
+    runtime = DockerRuntime({})
+    runtime._run = lambda *args, **kwargs: "false"
+    try:
+        runtime.exec_command("a" * 64, ["id"])
+    except RuntimeNotFound:
+        pass
+    else:
+        raise AssertionError("Unmanaged containers must not receive commands")
