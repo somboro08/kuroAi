@@ -5,8 +5,10 @@ from fastapi import APIRouter
 from app.api.dependencies import CurrentPrincipal, DbSession
 from app.schemas.agent_tasks import AgentTaskCreate, AgentTaskResponse, AgentTaskStatusUpdate
 from app.schemas.agent_tool_runs import AgentToolRunCreate, AgentToolRunResponse
+from app.schemas.agent_workspaces import AgentWorkspaceCreate, AgentWorkspaceResponse
 from app.services.agent_tasks import create_agent_task, get_agent_task, update_agent_task_status, record_agent_tool_run, list_agent_tool_runs
 from app.services.rate_limit import enforce_request_limits
+from app.services.agent_workspaces import create_agent_workspace, get_agent_workspace, list_agent_workspaces, stop_agent_workspace
 
 router = APIRouter(prefix="/agent-tasks", tags=["agent tasks"])
 
@@ -38,3 +40,24 @@ async def create_tool_run(task_id: UUID, data: AgentToolRunCreate, principal: Cu
 @router.get("/{task_id}/tools", response_model=list[AgentToolRunResponse], summary="List tool executions for an agent task")
 def read_tool_runs(task_id: UUID, principal: CurrentPrincipal, db: DbSession) -> list[AgentToolRunResponse]:
     return list_agent_tool_runs(db, principal.user, task_id)
+
+
+
+@router.post("/{task_id}/workspaces", response_model=AgentWorkspaceResponse, status_code=201, summary="Provision an isolated coding workspace")
+def create_workspace(task_id: UUID, data: AgentWorkspaceCreate, principal: CurrentPrincipal, db: DbSession) -> AgentWorkspaceResponse:
+    return create_agent_workspace(db, principal.user, task_id, data)
+
+
+@router.get("/{task_id}/workspaces", response_model=list[AgentWorkspaceResponse], summary="List isolated coding workspaces")
+def read_workspaces(task_id: UUID, principal: CurrentPrincipal, db: DbSession) -> list[AgentWorkspaceResponse]:
+    return list_agent_workspaces(db, principal.user, task_id)
+
+
+@router.get("/workspaces/{workspace_id}", response_model=AgentWorkspaceResponse, summary="Inspect an isolated coding workspace")
+def read_workspace(workspace_id: UUID, principal: CurrentPrincipal, db: DbSession) -> AgentWorkspaceResponse:
+    return get_agent_workspace(db, principal.user, workspace_id)
+
+
+@router.delete("/workspaces/{workspace_id}", response_model=AgentWorkspaceResponse, summary="Stop an isolated coding workspace")
+def delete_workspace(workspace_id: UUID, principal: CurrentPrincipal, db: DbSession) -> AgentWorkspaceResponse:
+    return stop_agent_workspace(db, principal.user, workspace_id)
