@@ -44,7 +44,7 @@ export default function WalletPage() {
     <PageHeader eyebrow="Facturation" title="Portefeuille" description="Consultez le solde prépayé et les opérations d’une organisation." action={<div className="flex flex-wrap items-center gap-2"><label className="sr-only" htmlFor="wallet-organization">Organisation du portefeuille</label><select id="wallet-organization" aria-label="Organisation du portefeuille" value={selectedOrganizationId ?? ""} onChange={event => setOrganizationId(event.target.value)} className="h-9 max-w-[220px] rounded-md border border-line bg-white px-2.5 text-xs outline-none focus:border-accent">{organizations.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select><button onClick={() => setShow(value => !value)} className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3 text-[13px] font-medium text-white hover:bg-[#e63500]"><Plus size={15} />Simuler une recharge</button></div>} />
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,.8fr)]">
       <section className="border-y border-line py-5">
-        <div className="flex items-center justify-between"><div><p className="text-xs text-muted">Solde actuel</p><p className="mt-2 text-[34px] font-normal leading-tight tabular-nums">{formatFcfa(wallet.data?.balance_fcfa ?? 0)}</p></div><span className="grid h-10 w-10 place-items-center rounded-md bg-secondary text-muted"><WalletCards size={19} /></span></div>
+        <div className="flex items-center justify-between"><div><p className="text-xs text-muted">Solde disponible</p><p className="mt-2 text-[34px] font-normal leading-tight tabular-nums">{formatFcfa(wallet.data?.available_fcfa ?? wallet.data?.balance_fcfa ?? 0)}</p></div><span className="grid h-10 w-10 place-items-center rounded-md bg-secondary text-muted"><WalletCards size={19} /></span></div>
         <p className="mt-5 text-xs text-muted">Les appels rattachés à un projet sont débités selon les règles de prix actives.</p>
       </section>
       <section className="border-y border-line py-5">
@@ -55,11 +55,11 @@ export default function WalletPage() {
 
     <section className="mt-8">
       <div className="mb-3 flex items-center justify-between"><h2 className="text-sm font-medium">Activité financière</h2><span className="text-[11px] text-muted">{summary.data?.transaction_count ?? 0} opération(s)</span></div>
-      <div className="grid grid-cols-2 border-y border-line sm:grid-cols-4">
+      <div className="grid grid-cols-2 border-y border-line sm:grid-cols-5">
         <div className="py-4 pr-3"><p className="text-xs text-muted">Total des dépôts confirmés</p><p className="mt-2 text-base font-medium tabular-nums">{formatFcfa(summary.data?.total_deposits_fcfa ?? 0)}</p></div>
         <div className="border-l border-line py-4 pl-3 sm:pl-4"><p className="text-xs text-muted">Dépenses API</p><p className="mt-2 text-base font-medium tabular-nums">{formatFcfa(summary.data?.total_usage_fcfa ?? 0)}</p></div>
         <div className="border-t border-line py-4 pr-3 sm:border-t-0 sm:border-l sm:pl-4"><p className="text-xs text-muted">Dépôts en attente</p><p className="mt-2 text-base font-medium tabular-nums">{formatFcfa(summary.data?.pending_deposits_fcfa ?? 0)}</p></div>
-        <div className="border-l border-t border-line py-4 pl-3 sm:border-t-0 sm:pl-4"><p className="text-xs text-muted">Solde actuel</p><p className="mt-2 text-base font-medium tabular-nums">{formatFcfa(summary.data?.balance_fcfa ?? wallet.data?.balance_fcfa ?? 0)}</p></div>
+        <div className="border-l border-t border-line py-4 pl-3 sm:border-t-0 sm:pl-4"><p className="text-xs text-muted">Montant réservé</p><p className="mt-2 text-base font-medium tabular-nums">{formatFcfa(summary.data?.reserved_fcfa ?? wallet.data?.reserved_fcfa ?? 0)}</p></div><div className="border-l border-t border-line py-4 pl-3 sm:border-t-0 sm:pl-4"><p className="text-xs text-muted">Solde disponible</p><p className="mt-2 text-base font-medium tabular-nums">{formatFcfa(summary.data?.available_fcfa ?? wallet.data?.available_fcfa ?? 0)}</p></div>
       </div>
       <p className="mt-2 text-[11px] text-muted">Les totaux sont calculés à partir des transactions enregistrées pour cette organisation.</p>
     </section>
