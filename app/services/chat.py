@@ -34,9 +34,6 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Chat completions are disabled for this model in the catalog")
     if data.stream and catalog_model is not None and catalog_model.supports_streaming is False:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Streaming is disabled for this model in the catalog")
-    catalog_model = db.get(AIModel, data.model)
-    if catalog_model is not None and catalog_model.supports_chat is False:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Chat completions are disabled for this model in the catalog")
     try:
         provider_name = provider_name_for_model(data.model)
         provider = provider_registry.get_provider(data.model)
@@ -123,6 +120,11 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="API key is scoped to another project")
     if project_id is not None and db.scalar(select(Project).join(Organization).where(Project.id == project_id, Organization.owner_id == user.id)) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+    catalog_model = db.get(AIModel, data.model)
+    if catalog_model is not None and catalog_model.supports_chat is False:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Chat completions are disabled for this model in the catalog")
+    if data.stream and catalog_model is not None and catalog_model.supports_streaming is False:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Streaming is disabled for this model in the catalog")
     try:
         provider_name = provider_name_for_model(data.model)
     except ProviderError as exc:
