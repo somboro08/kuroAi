@@ -122,8 +122,8 @@ def create_admin_model(data: AdminModelCreate, user: CurrentUser, db: DbSession)
     require_platform_admin(user)
     _validate_model_provider(data.slug, data.provider)
     _validate_model_capabilities(data.slug, data.provider, data.model_dump())
-    if data.active and data.supports_chat is not True:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A model must have verified chat support before it can be activated")
+    if data.active and data.supports_chat is not True and data.supports_embeddings is not True:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A model must have verified Chat or Embeddings support before it can be activated")
     if db.get(AIModel, data.slug) is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A model with this identifier already exists")
     model = AIModel(
@@ -156,8 +156,9 @@ def update_admin_model(model_slug: str, data: AdminModelUpdate, user: CurrentUse
     _validate_model_capabilities(model.slug, model.provider, changes)
     final_active = changes.get("active", model.active)
     final_chat = changes.get("supports_chat", model.supports_chat)
-    if final_active and final_chat is not True:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Verify chat support before activating this model")
+    final_embeddings = changes.get("supports_embeddings", model.supports_embeddings)
+    if final_active and final_chat is not True and final_embeddings is not True:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Verify Chat or Embeddings support before activating this model")
     if not changes:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="No model changes supplied")
     for field, value in changes.items():
