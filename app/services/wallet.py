@@ -98,19 +98,22 @@ def pricing_rule(db: Session, model_slug: str, provider: str) -> PricingRule | N
     return db.scalar(select(PricingRule).where(PricingRule.model_slug == model_slug, PricingRule.provider == provider, PricingRule.active.is_(True)))
 
 
-def estimate_chat_cost(db: Session, model_slug: str, provider: str, messages: list[str], max_tokens: int | None) -> Decimal:
+def require_pricing_rule(db: Session, model_slug: str, provider: str) -> PricingRule:
     rule = pricing_rule(db, model_slug, provider)
-    if rule is None:
-        return Decimal("0")
+    if rule is None or rule.input_fcfa_per_million <= 0 or rule.output_fcfa_per_million <= 0:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"Pricing is not configured for model '{model_slug}'. Contact the workspace administrator.")
+    return rule
+
+
+def estimate_chat_cost(db: Session, model_slug: str, provider: str, messages: list[str], max_tokens: int | None) -> Decimal:
+    rule = require_pricing_rule(db, model_slug, provider)
     estimated_input = sum(len(message) for message in messages)
     estimated_output = max_tokens or 4096
     return (Decimal(estimated_input) * rule.input_fcfa_per_million + Decimal(estimated_output) * rule.output_fcfa_per_million) / Decimal(1_000_000)
 
 
 def actual_chat_cost(db: Session, model_slug: str, provider: str, input_tokens: int, output_tokens: int) -> Decimal:
-    rule = pricing_rule(db, model_slug, provider)
-    if rule is None:
-        return Decimal("0")
+    rule = require_pricing_rule(db, model_slug, provider)
     return (Decimal(input_tokens) * rule.input_fcfa_per_million + Decimal(output_tokens) * rule.output_fcfa_per_million) / Decimal(1_000_000)
 
 
