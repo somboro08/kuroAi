@@ -9,6 +9,8 @@ class WalletResponse(BaseModel):
     id: UUID
     organization_id: UUID
     balance_fcfa: Decimal
+    reserved_fcfa: Decimal
+    available_fcfa: Decimal
     currency: str
     created_at: datetime
 
