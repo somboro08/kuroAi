@@ -308,7 +308,9 @@ def test_docker_exec_enforces_output_limit(monkeypatch):
         return real_popen([sys.executable, "-c", "print('x' * 5000)"], **kwargs)
 
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
-    result = DockerRuntime({}).exec_command(
+    runtime = DockerRuntime({})
+    runtime._run = lambda *args, **kwargs: "true"
+    result = runtime.exec_command(
         "e" * 64,
         ["python", "-c", "print('x')"],
         timeout_seconds=5,
