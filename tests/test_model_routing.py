@@ -65,7 +65,7 @@ def test_auto_routing_selects_only_active_priced_capable_model(monkeypatch):
 
 
 def test_auto_routing_rejects_unverified_tools(monkeypatch):
-    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(
+    monkeypatch.setattr(model_routing, "get_settings", lambda: SimpleNamespace(
         model_routing_enabled=True,
         model_routing_json='{"simple":"gpt-5-mini","balanced":"gpt-5","complex":"gpt-5"}',
     ))
