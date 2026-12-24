@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     rate_limit_window_seconds: int = 60
     rate_limit_global_per_window: int = 10000
     rate_limit_user_per_window: int = 120
+    rate_limit_organization_per_window: int = 600
     rate_limit_project_per_window: int = 60
     rate_limit_api_key_per_window: int = 60
     provider_max_retries: int = 2
