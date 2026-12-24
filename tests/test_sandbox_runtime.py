@@ -286,7 +286,9 @@ def test_docker_exec_enforces_timeout(monkeypatch):
         return real_popen([sys.executable, "-c", "import time; time.sleep(5)"], **kwargs)
 
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
-    result = DockerRuntime({}).exec_command(
+    runtime = DockerRuntime({})
+    runtime._run = lambda *args, **kwargs: "true"
+    result = runtime.exec_command(
         "e" * 64,
         ["sleep", "5"],
         timeout_seconds=1,
