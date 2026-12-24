@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.core import config
+from app.services import model_fallback
 from app.models.ai_model import AIModel
 from app.models.base import Base
 from app.models.wallet import PricingRule
@@ -15,7 +15,7 @@ from app.services.model_fallback import resolve_fallback_model
 
 
 def test_fallback_requires_active_priced_chat_model_and_verified_tools(monkeypatch):
-    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(
+    monkeypatch.setattr(model_fallback, "get_settings", lambda: SimpleNamespace(
         model_fallbacks_json=json.dumps({"gpt-5": "claude-sonnet-4"}),
     ))
     engine = create_engine("sqlite:///:memory:")
