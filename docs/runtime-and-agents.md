@@ -8,7 +8,9 @@ KuroAI does **not** execute arbitrary tool arguments or shell commands. Run thos
 
 ## Provider credentials and key pools
 
-Keep `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` in server-side environment secrets. Optional `*_API_KEYS` variables accept comma-separated keys belonging to accounts you control. KuroAI rotates between those keys for new provider adapter instances. Never send provider keys to browser/mobile clients or commit them to Git.
+KuroAI cannot provision free upstream API credentials. Free tiers, trials and promotional credits are controlled by each provider and remain subject to its verification and quota rules. For prototyping, use provider-issued trial credits or your own eligible free-tier accounts; never assume unlimited free inference.
+
+Keep `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` in server-side environment secrets. Optional `*_API_KEYS` variables accept comma-separated keys belonging to accounts you control. KuroAI rotates between those keys for new provider adapter instances within each worker process. The rotation counter is process-local; configure provider quotas and account ownership independently across replicas. Never send provider keys to browser/mobile clients or commit them to Git.
 
 Key rotation is not a way to evade provider terms, quotas or billing controls. Keys from separate accounts should only be pooled when the account owners and provider terms permit it. A 429 remains a provider quota response; KuroAI retries with bounded backoff and honours numeric `Retry-After` values.
 
@@ -54,7 +56,7 @@ Chat completions accept OpenAI-compatible `tools` and `tool_choice` fields. The 
 Typical loop:
 
 1. Create a budgeted task with `POST /api/v1/agent-tasks` using a project ID, maximum FCFA budget and maximum model iterations.
-2. Send chat requests with the returned `agent_task_id`, model, messages and tools.
+2. Send interactive requests to `POST /api/v1/chat/completions`, or queue a long-running call with `POST /api/v1/chat/jobs` using the returned `agent_task_id`, model, messages and tools. The queued endpoint returns HTTP 202 with a job ID; poll `GET /api/v1/chat/jobs/{id}` until status is `succeeded` or `failed`.
 3. If the model returns `finish_reason: "tool_calls"`, execute only the named tool in your isolated agent runtime.
 4. Append the assistant tool-call message and a `role: "tool"` result message carrying the matching `tool_call_id`.
 5. Continue the conversation until the agent finishes or the task budget/iteration limit is reached.
@@ -68,7 +70,7 @@ Task budgets reserve an estimated cost before a model call, settle against actua
 - Keep the model context focused on files, symbols and test output relevant to the current task.
 - Summarize older agent history rather than resending full terminal logs and repository snapshots.
 - Use a smaller model for classification, extraction and simple edits only when your benchmark shows acceptable quality.
-- Exact response caching is opt-in per request (`cache: true`) and disabled by default. It requires `RESPONSE_CACHE_ENABLED=true`, `temperature: 0`, non-streaming system/user messages, no tools and a project scope. Keys are isolated by project, model and complete prompt; TTL is configurable. Cache hits are recorded with zero upstream/customer token cost. Semantic caching is deliberately not enabled because approximate matches can change correctness or leak context.
+- Exact response caching is opt-in per request (`cache: true`) and disabled by default. It requires `RESPONSE_CACHE_ENABLED=true`, `temperature: 0`, non-streaming system/user messages, no tools and a project scope. Keys are isolated by project, model and complete prompt; TTL is configurable. Cache hits are recorded with zero upstream/customer token cost. Only opt in when the prompt and response are safe to retain briefly in Redis; the TTL is bounded. Semantic caching is deliberately not enabled because approximate matches can change correctness or leak context.
 - Reserve frontier models for difficult planning, architecture and high-risk changes.
 - Use task budgets and iteration caps for agent loops; do not rely only on wallet balance.
 - Provider-native prompt caching is separate from KuroAI's exact response cache and remains provider/model-specific; do not assume every provider or request is cacheable.
