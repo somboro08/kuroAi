@@ -3,7 +3,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from app.providers import openai as openai_module
 from app.providers.openai import OpenAIProvider
