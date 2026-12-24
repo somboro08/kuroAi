@@ -12,7 +12,8 @@ router = APIRouter(prefix="/agent-tasks", tags=["agent tasks"])
 
 
 @router.post("", response_model=AgentTaskResponse, status_code=201, summary="Create a budgeted coding-agent task")
-def create_task(data: AgentTaskCreate, principal: CurrentPrincipal, db: DbSession) -> AgentTaskResponse:
+async def create_task(data: AgentTaskCreate, principal: CurrentPrincipal, db: DbSession) -> AgentTaskResponse:
+    await enforce_request_limits(principal, data.project_id, db)
     return create_agent_task(db, principal.user, data)
 
 
@@ -29,7 +30,8 @@ def update_task(task_id: UUID, data: AgentTaskStatusUpdate, principal: CurrentPr
 
 @router.post("/{task_id}/tools", response_model=AgentToolRunResponse, status_code=201, summary="Report a coding-agent tool execution")
 async def create_tool_run(task_id: UUID, data: AgentToolRunCreate, principal: CurrentPrincipal, db: DbSession) -> AgentToolRunResponse:
-    await enforce_request_limits(principal, principal.project_id)
+    task = get_agent_task(db, principal.user, task_id)
+    await enforce_request_limits(principal, task.project_id, db)
     return record_agent_tool_run(db, principal.user, task_id, data)
 
 
