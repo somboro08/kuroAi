@@ -10,7 +10,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 
 from runtime.engine import DockerRuntime, RuntimeConflict, RuntimeUnavailable
-from runtime.schemas import CreateWorkspaceRequest, ExecCommandRequest, ExecCommandResponse, WorkspaceResponse
+from runtime.schemas import CreateWorkspaceRequest, ExecCommandRequest, ExecCommandResponse, WorkspaceFileReadRequest, WorkspaceFileReadResponse, WorkspaceFileWriteRequest, WorkspaceFileWriteResponse, WorkspaceResponse
 
 logger = logging.getLogger(__name__)
 RUNTIME_ID_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -104,6 +104,43 @@ def create_app(*, engine=None, token: str | None = None) -> FastAPI:
             logger.warning("Workspace command execution failed: %s", exc)
             raise HTTPException(status_code=503, detail="Workspace command could not be executed") from exc
         return result
+
+
+    @app.post("/v1/workspaces/{runtime_id}/files/write", response_model=WorkspaceFileWriteResponse)
+    def write_workspace_file(
+        runtime_id: str,
+        payload: WorkspaceFileWriteRequest,
+        _: None = Depends(authenticate),
+    ):
+        if not RUNTIME_ID_RE.fullmatch(runtime_id):
+            raise HTTPException(status_code=404, detail="Workspace not found")
+        try:
+            return runtime_engine.write_file(runtime_id, payload.path, payload.content_base64)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeExecutionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeUnavailable as exc:
+            logger.warning("Workspace file write failed: %s", exc)
+            raise HTTPException(status_code=503, detail="Workspace file could not be written") from exc
+
+    @app.post("/v1/workspaces/{runtime_id}/files/read", response_model=WorkspaceFileReadResponse)
+    def read_workspace_file(
+        runtime_id: str,
+        payload: WorkspaceFileReadRequest,
+        _: None = Depends(authenticate),
+    ):
+        if not RUNTIME_ID_RE.fullmatch(runtime_id):
+            raise HTTPException(status_code=404, detail="Workspace not found")
+        try:
+            return runtime_engine.read_file(runtime_id, payload.path)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeExecutionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeUnavailable as exc:
+            logger.warning("Workspace file read failed: %s", exc)
+            raise HTTPException(status_code=503, detail="Workspace file could not be read") from exc
 
     @app.delete("/v1/workspaces/{runtime_id}", status_code=status.HTTP_204_NO_CONTENT)
     def delete_workspace(runtime_id: str, _: None = Depends(authenticate)):
