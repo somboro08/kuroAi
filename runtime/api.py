@@ -9,7 +9,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 
-from runtime.engine import DockerRuntime, RuntimeConflict, RuntimeUnavailable
+from runtime.engine import DockerRuntime, RuntimeConflict, RuntimeExecutionError, RuntimeUnavailable
 from runtime.schemas import CreateWorkspaceRequest, ExecCommandRequest, ExecCommandResponse, WorkspaceFileReadRequest, WorkspaceFileReadResponse, WorkspaceFileWriteRequest, WorkspaceFileWriteResponse, WorkspaceResponse
 
 logger = logging.getLogger(__name__)
