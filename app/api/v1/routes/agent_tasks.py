@@ -5,10 +5,27 @@ from fastapi import APIRouter, HTTPException, status
 from app.api.dependencies import CurrentPrincipal, DbSession
 from app.schemas.agent_tasks import AgentTaskCreate, AgentTaskResponse, AgentTaskStatusUpdate
 from app.schemas.agent_tool_runs import AgentToolRunCreate, AgentToolRunResponse
-from app.schemas.agent_workspaces import (\n    AgentWorkspaceCreate,\n    AgentWorkspaceResponse,\n    AgentWorkspaceExecRequest,\n    AgentWorkspaceExecResponse,\n    AgentWorkspaceFileReadRequest,\n    AgentWorkspaceFileReadResponse,\n    AgentWorkspaceFileWriteRequest,\n    AgentWorkspaceFileWriteResponse,\n)
+from app.schemas.agent_workspaces import (
+    AgentWorkspaceCreate,
+    AgentWorkspaceResponse,
+    AgentWorkspaceExecRequest,
+    AgentWorkspaceExecResponse,
+    AgentWorkspaceFileReadRequest,
+    AgentWorkspaceFileReadResponse,
+    AgentWorkspaceFileWriteRequest,
+    AgentWorkspaceFileWriteResponse,
+)
 from app.services.agent_tasks import create_agent_task, get_agent_task, update_agent_task_status, record_agent_tool_run, list_agent_tool_runs
 from app.services.rate_limit import enforce_request_limits
-from app.services.agent_workspaces import (\n    create_agent_workspace, get_agent_workspace, list_agent_workspaces, stop_agent_workspace,\n    execute_agent_workspace_command, read_agent_workspace_file, write_agent_workspace_file,\n)
+from app.services.agent_workspaces import (
+    create_agent_workspace,
+    get_agent_workspace,
+    list_agent_workspaces,
+    stop_agent_workspace,
+    execute_agent_workspace_command,
+    read_agent_workspace_file,
+    write_agent_workspace_file,
+)
 
 router = APIRouter(prefix="/agent-tasks", tags=["agent tasks"])
 
