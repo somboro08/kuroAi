@@ -28,5 +28,5 @@ export type ChatCompletionChunk = {
 export type EmbeddingCreateParams = { model: string; input: string | string[] };
 export type Embedding = { object: "embedding"; index: number; embedding: number[] };
 export type EmbeddingResponse = { object: "list"; data: Embedding[]; model: string; usage: { prompt_tokens: number; total_tokens: number } };
-export type Model = { id: string; object: "model"; created: number; owned_by: string; display_name?: string; context_window?: number; input_price?: number; output_price?: number };
+export type Model = { id: string; object: "model"; created: number; owned_by: string; display_name?: string; context_window?: number; input_price?: number; output_price?: number; pricing_configured: boolean };
 export type ModelList = { object: "list"; data: Model[] };

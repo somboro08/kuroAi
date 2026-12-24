@@ -59,3 +59,20 @@ def get_current_principal(token: Annotated[str, Depends(oauth2_scheme)], db: DbS
     return RequestPrincipal(user=row[1], api_key=row[0], project_id=row[2].id)
 
 CurrentPrincipal = Annotated[RequestPrincipal, Depends(get_current_principal)]
+
+
+def is_platform_admin(user: User) -> bool:
+    from app.core.config import get_settings
+
+    allowed = {
+        email.strip().casefold()
+        for email in get_settings().admin_emails.split(",")
+        if email.strip()
+    }
+    return bool(allowed) and user.email.casefold() in allowed
+
+
+def require_platform_admin(user: CurrentUser) -> User:
+    if not is_platform_admin(user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Platform administrator access required")
+    return user

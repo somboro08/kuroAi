@@ -2,8 +2,8 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any
 from app.core.config import get_settings
+from app.providers.keyring import call_with_provider_keys, stream_with_provider_keys
 from app.providers.base import BaseProvider
-from app.providers.errors import ProviderConfigurationError
 from app.providers.errors import ProviderRequestError
 from app.providers.http import post_json, post_sse
 
@@ -12,9 +12,6 @@ class GeminiProvider(BaseProvider):
 
     def __init__(self) -> None:
         settings = get_settings()
-        if settings.gemini_api_key is None:
-            raise ProviderConfigurationError("GEMINI_API_KEY is not configured")
-        self.api_key = settings.gemini_api_key.get_secret_value()
         self.base_url = settings.gemini_base_url.rstrip("/")
 
     async def chat(self, model: str, messages: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
@@ -22,7 +19,14 @@ class GeminiProvider(BaseProvider):
         payload: dict[str, Any] = {"contents": contents}
         if kwargs.get("temperature") is not None:
             payload["generationConfig"] = {"temperature": kwargs["temperature"]}
-        result = await post_json(f"{self.base_url}/models/{model}:generateContent?key={self.api_key}", {}, payload)
+        result = await call_with_provider_keys(
+            "gemini",
+            lambda api_key: post_json(
+                f"{self.base_url}/models/{model}:generateContent?key={api_key}",
+                {},
+                payload,
+            ),
+        )
         candidate = (result.get("candidates") or [{}])[0]
         text = "".join(part.get("text", "") for part in candidate.get("content", {}).get("parts", []))
         usage = result.get("usageMetadata", {})
@@ -35,8 +39,14 @@ class GeminiProvider(BaseProvider):
         payload: dict[str, Any] = {"contents": contents}
         if kwargs.get("temperature") is not None:
             payload["generationConfig"] = {"temperature": kwargs["temperature"]}
-        url = f"{self.base_url}/models/{model}:streamGenerateContent?alt=sse&key={self.api_key}"
-        async for frame in post_sse(url, {}, payload):
+        async for frame in stream_with_provider_keys(
+            "gemini",
+            lambda api_key: post_sse(
+                f"{self.base_url}/models/{model}:streamGenerateContent?alt=sse&key={api_key}",
+                {},
+                payload,
+            ),
+        ):
             try:
                 result = json.loads(frame["data"])
             except ValueError as exc:

@@ -11,6 +11,6 @@
   "types": "./dist/index.d.ts",
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
   "files": ["dist", "README.md", "LICENSE"],
-  "scripts": { "build": "tsup src/index.ts --format esm --dts", "prepublishOnly": "bun run build" },
+  "scripts": { "build": "tsup src/index.ts --format esm --dts", "prepublishOnly": "npm run build" },
   "devDependencies": { "tsup": "^8.3.5", "typescript": "^5.7.2" }
 }

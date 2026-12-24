@@ -11,6 +11,49 @@ services:
         condition: service_started
     volumes:
       - ./app:/app/app
+  worker:
+    build: .
+    env_file: .env
+    command: ["python", "-m", "app.workers.chat_worker"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+  workspace-cleaner:
+    build: .
+    env_file: .env
+    command: ["python", "-m", "app.workers.workspace_cleaner"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+  runtime:
+    build:
+      context: .
+      dockerfile: runtime/Dockerfile
+    profiles: ["sandbox"]
+    environment:
+      RUNTIME_API_TOKEN: ${SANDBOX_RUNTIME_TOKEN:?Set SANDBOX_RUNTIME_TOKEN before enabling the sandbox profile}
+      RUNTIME_IMAGE_PYTHON: ${RUNTIME_IMAGE_PYTHON:?Set a digest-pinned Python image}
+      RUNTIME_IMAGE_NODE: ${RUNTIME_IMAGE_NODE:?Set a digest-pinned Node image}
+      RUNTIME_IMAGE_GO: ${RUNTIME_IMAGE_GO:?Set a digest-pinned Go image}
+    expose:
+      - "8081"
+    user: "10001:10001"
+    group_add:
+      - ${DOCKER_GID:?Set DOCKER_GID to the host Docker socket group ID}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
   db:
     image: postgres:16-alpine
     environment:
@@ -28,6 +71,7 @@ services:
       retries: 5
   redis:
     image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "6379:6379"
     volumes:

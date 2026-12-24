@@ -1,0 +1,417 @@
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from runtime.api import create_app
+from runtime.engine import RuntimeUnavailable
+
+
+class FakeRuntime:
+    def __init__(self):
+        self.created = []
+        self.deleted = []
+
+    def check_ready(self):
+        return True
+
+    def create(self, workspace_id, template, idle_timeout_seconds, resources):
+        self.created.append((workspace_id, template, idle_timeout_seconds, resources))
+        return "a" * 64
+
+    def delete(self, runtime_id):
+        self.deleted.append(runtime_id)
+
+
+def payload():
+    return {
+        "workspace_id": str(uuid4()),
+        "template": "python",
+        "idle_timeout_seconds": 1800,
+        "resources": {"cpu": 1, "memory_mb": 1024, "disk_mb": 2048},
+    }
+
+
+def test_runtime_requires_bearer_token():
+    client = TestClient(create_app(engine=FakeRuntime(), token="runtime-secret"))
+    response = client.post("/v1/workspaces", json=payload())
+    assert response.status_code == 401
+
+
+def test_runtime_creates_workspace_only_after_authentication():
+    runtime = FakeRuntime()
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    response = client.post(
+        "/v1/workspaces",
+        json=payload(),
+        headers={"Authorization": "Bearer runtime-secret"},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json() == {"id": "a" * 64, "status": "ready"}
+    assert len(runtime.created) == 1
+
+
+def test_runtime_rejects_unknown_fields_and_client_commands():
+    client = TestClient(create_app(engine=FakeRuntime(), token="runtime-secret"))
+    data = payload() | {"command": "id"}
+    response = client.post(
+        "/v1/workspaces",
+        json=data,
+        headers={"Authorization": "Bearer runtime-secret"},
+    )
+    assert response.status_code == 422
+
+
+def test_runtime_rejects_unbounded_resources():
+    client = TestClient(create_app(engine=FakeRuntime(), token="runtime-secret"))
+    data = payload()
+    data["resources"]["memory_mb"] = 999999
+    response = client.post(
+        "/v1/workspaces",
+        json=data,
+        headers={"Authorization": "Bearer runtime-secret"},
+    )
+    assert response.status_code == 422
+
+
+def test_runtime_deletes_only_valid_container_ids():
+    runtime = FakeRuntime()
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    headers = {"Authorization": "Bearer runtime-secret"}
+    bad = client.delete("/v1/workspaces/not-a-container-id", headers=headers)
+    good = client.delete(f"/v1/workspaces/{'b' * 64}", headers=headers)
+    assert bad.status_code == 404
+    assert good.status_code == 204
+    assert runtime.deleted == ["b" * 64]
+
+
+def test_runtime_fails_closed_when_gvisor_is_not_ready():
+    class UnreadyRuntime(FakeRuntime):
+        def create(self, *args, **kwargs):
+            raise RuntimeUnavailable("runsc missing")
+
+    client = TestClient(create_app(engine=UnreadyRuntime(), token="runtime-secret"))
+    response = client.post(
+        "/v1/workspaces",
+        json=payload(),
+        headers={"Authorization": "Bearer runtime-secret"},
+    )
+    assert response.status_code == 503, response.text
+
+
+def test_docker_runtime_requires_runsc_and_digest_pinned_images(monkeypatch):
+    from runtime.engine import DockerRuntime
+
+    runtime = DockerRuntime({
+        "python": "python:3.12-slim",
+        "node": "node:22-slim",
+        "go": "golang:1.23-alpine",
+    })
+    assert runtime.check_ready() is False
+
+
+def test_docker_runtime_always_requests_gvisor_without_shell_interpolation(monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+
+    from runtime.engine import DockerRuntime
+    from runtime.schemas import WorkspaceResources
+
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append((args, kwargs))
+        if args[1:3] == ["info", "--format"]:
+            return SimpleNamespace(returncode=0, stdout='{"runsc":{"path":"runsc"}}', stderr="")
+        if args[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="c" * 64, stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    runtime = DockerRuntime({
+        "python": "registry.example/python@sha256:" + "a" * 64,
+        "node": "registry.example/node@sha256:" + "b" * 64,
+        "go": "registry.example/go@sha256:" + "c" * 64,
+    })
+    container_id = runtime.create(
+        uuid4(),
+        "python",
+        900,
+        WorkspaceResources(cpu=1, memory_mb=512, disk_mb=512),
+    )
+
+    create_args = calls[1][0]
+    assert container_id == "c" * 64
+    assert "--runtime=runsc" in create_args
+    assert "--network" in create_args and create_args[create_args.index("--network") + 1] == "none"
+    assert "--read-only" in create_args
+    assert "--cap-drop" in create_args and "ALL" in create_args
+    assert "--pids-limit" in create_args
+    assert "--memory-swap" in create_args
+    assert "--publish" not in create_args and "-p" not in create_args
+    assert kwargs_not_shell(calls)
+
+
+def kwargs_not_shell(calls):
+    return all(call_kwargs.get("shell") is not True for _, call_kwargs in calls)
+
+
+def test_docker_runtime_requires_valid_sha256_image_digests():
+    from runtime.engine import DockerRuntime
+
+    runtime = DockerRuntime({
+        "python": "registry.example/python@sha256:" + "a" * 64,
+        "node": "registry.example/node@sha256:invalid",
+        "go": "registry.example/go@sha256:" + "c" * 64,
+    })
+    assert runtime.check_ready() is False
+
+
+def test_docker_runtime_refuses_to_fallback_when_runsc_is_missing(monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+
+    from runtime.engine import DockerRuntime
+
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout='{"runc":{"path":"runc"}}', stderr=""),
+    )
+    runtime = DockerRuntime({
+        "python": "registry.example/python@sha256:" + "a" * 64,
+        "node": "registry.example/node@sha256:" + "b" * 64,
+        "go": "registry.example/go@sha256:" + "c" * 64,
+    })
+    assert runtime.check_ready() is False
+
+
+def test_runtime_executes_command_only_after_authentication():
+    class ExecRuntime(FakeRuntime):
+        def __init__(self):
+            super().__init__()
+            self.exec_calls = []
+
+        def exec_command(self, runtime_id, argv, **kwargs):
+            self.exec_calls.append((runtime_id, argv, kwargs))
+            return {
+                "exit_code": 0,
+                "stdout": "hello",
+                "stderr": "",
+                "duration_ms": 4,
+                "timed_out": False,
+                "output_limited": False,
+            }
+
+    runtime = ExecRuntime()
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    workspace_id = "d" * 64
+    body = {"argv": ["python", "-c", "print('hello')"], "cwd": "/workspace", "timeout_seconds": 10}
+    denied = client.post(f"/v1/workspaces/{workspace_id}/exec", json=body)
+    allowed = client.post(
+        f"/v1/workspaces/{workspace_id}/exec",
+        json=body,
+        headers={"Authorization": "Bearer runtime-secret"},
+    )
+    assert denied.status_code == 401
+    assert allowed.status_code == 200
+    assert allowed.json()["stdout"] == "hello"
+    assert runtime.exec_calls[0][1] == body["argv"]
+
+
+def test_runtime_exec_rejects_path_traversal_and_extra_fields():
+    runtime = FakeRuntime()
+    runtime.exec_command = lambda *args, **kwargs: {}
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    headers = {"Authorization": "Bearer runtime-secret"}
+    url = f"/v1/workspaces/{'d' * 64}/exec"
+    traversal = client.post(url, json={"argv": ["pwd"], "cwd": "/workspace/../etc"}, headers=headers)
+    extra = client.post(url, json={"argv": ["pwd"], "command": "id"}, headers=headers)
+    assert traversal.status_code == 422
+    prefix_escape = client.post(url, json={"argv": ["pwd"], "cwd": "/workspace-escape"}, headers=headers)
+    assert prefix_escape.status_code == 422
+    assert extra.status_code == 422
+
+
+def test_runtime_exec_rejects_invalid_workspace_id():
+    runtime = FakeRuntime()
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    response = client.post(
+        "/v1/workspaces/not-valid/exec",
+        json={"argv": ["id"]},
+        headers={"Authorization": "Bearer runtime-secret"},
+    )
+    assert response.status_code == 404
+
+
+def test_docker_exec_uses_argv_without_host_shell_and_caps_output(monkeypatch):
+    import subprocess
+    import sys
+
+    from runtime.engine import DockerRuntime
+
+    real_popen = subprocess.Popen
+    observed = []
+
+    def fake_popen(command, **kwargs):
+        observed.append(command)
+        return real_popen(
+            [sys.executable, "-c", "print('ok')"],
+            **kwargs,
+        )
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    runtime = DockerRuntime({})
+    runtime._run = lambda *args, **kwargs: "true"
+    result = runtime.exec_command(
+        "e" * 64,
+        ["python", "-c", "print('not run on host')"],
+        timeout_seconds=5,
+    )
+    assert result["exit_code"] == 0
+    assert result["stdout"].strip() == "ok"
+    assert observed[0][:4] == ["docker", "exec", "-i", "--workdir"]
+    assert "timeout" in observed[0] and "-k" in observed[0]
+    assert observed[0][-3:] == ["python", "-c", "print('not run on host')"]
+
+
+def test_docker_exec_enforces_timeout(monkeypatch):
+    import subprocess
+    import sys
+
+    from runtime.engine import DockerRuntime
+
+    real_popen = subprocess.Popen
+
+    def fake_popen(command, **kwargs):
+        return real_popen([sys.executable, "-c", "import time; time.sleep(5)"], **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    runtime = DockerRuntime({})
+    runtime._run = lambda *args, **kwargs: "true"
+    result = runtime.exec_command(
+        "e" * 64,
+        ["sleep", "5"],
+        timeout_seconds=1,
+    )
+    assert result["timed_out"] is True
+
+
+def test_docker_exec_enforces_output_limit(monkeypatch):
+    import subprocess
+    import sys
+
+    from runtime.engine import DockerRuntime
+
+    real_popen = subprocess.Popen
+
+    def fake_popen(command, **kwargs):
+        return real_popen([sys.executable, "-c", "print('x' * 5000)"], **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    runtime = DockerRuntime({})
+    runtime._run = lambda *args, **kwargs: "true"
+    result = runtime.exec_command(
+        "e" * 64,
+        ["python", "-c", "print('x')"],
+        timeout_seconds=5,
+        max_output_bytes=1024,
+    )
+    assert result["output_limited"] is True
+    assert len(result["stdout"].encode()) + len(result["stderr"].encode()) <= 1024
+
+
+def test_runtime_file_transfer_is_authenticated_and_binary_safe():
+    import base64
+
+    class FileRuntime(FakeRuntime):
+        def __init__(self):
+            super().__init__()
+            self.writes = []
+
+        def write_file(self, runtime_id, path, content_base64):
+            raw = base64.b64decode(content_base64)
+            self.writes.append((runtime_id, path, raw))
+            return {"path": path, "size_bytes": len(raw)}
+
+        def read_file(self, runtime_id, path):
+            raw = b"hello\\x00world"
+            return {
+                "path": path,
+                "content_base64": base64.b64encode(raw).decode("ascii"),
+                "size_bytes": len(raw),
+            }
+
+    runtime = FileRuntime()
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    url = f"/v1/workspaces/{'f' * 64}"
+    data = b"source\\x00code"
+    encoded = base64.b64encode(data).decode("ascii")
+    denied = client.post(f"{url}/files/write", json={"path": "src/main.bin", "content_base64": encoded})
+    written = client.post(
+        f"{url}/files/write",
+        json={"path": "src/main.bin", "content_base64": encoded},
+        headers={"Authorization": "Bearer runtime-secret"},
+    )
+    read = client.post(
+        f"{url}/files/read",
+        json={"path": "src/main.bin"},
+        headers={"Authorization": "Bearer runtime-secret"},
+    )
+    assert denied.status_code == 401
+    assert written.status_code == 200
+    assert runtime.writes[0][2] == data
+    assert read.status_code == 200
+    assert base64.b64decode(read.json()["content_base64"]) == b"hello\\x00world"
+
+
+def test_runtime_file_transfer_rejects_traversal_and_invalid_base64():
+    runtime = FakeRuntime()
+    runtime.write_file = lambda *args: {}
+    runtime.read_file = lambda *args: {}
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    headers = {"Authorization": "Bearer runtime-secret"}
+    url = f"/v1/workspaces/{'f' * 64}"
+    traversal = client.post(
+        f"{url}/files/write",
+        json={"path": "../outside.txt", "content_base64": "aGk="},
+        headers=headers,
+    )
+    invalid = client.post(
+        f"{url}/files/write",
+        json={"path": "file.txt", "content_base64": "%%%"},
+        headers=headers,
+    )
+    assert traversal.status_code == 422
+    assert invalid.status_code == 422
+
+
+def test_docker_runtime_does_not_delete_unmanaged_containers():
+    from runtime.engine import DockerRuntime
+
+    runtime = DockerRuntime({})
+    calls = []
+
+    def fake_run(*args, **kwargs):
+        calls.append(args)
+        return "false" if args[0] == "inspect" else ""
+
+    runtime._run = fake_run
+    runtime.delete("a" * 64)
+    assert len(calls) == 1
+    assert calls[0][0] == "inspect"
+
+
+def test_docker_runtime_only_executes_inside_managed_containers(monkeypatch):
+    import subprocess
+    import sys
+
+    from runtime.engine import DockerRuntime, RuntimeNotFound
+
+    runtime = DockerRuntime({})
+    runtime._run = lambda *args, **kwargs: "false"
+    try:
+        runtime.exec_command("a" * 64, ["id"])
+    except RuntimeNotFound:
+        pass
+    else:
+        raise AssertionError("Unmanaged containers must not receive commands")

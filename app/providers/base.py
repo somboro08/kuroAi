@@ -4,6 +4,7 @@ from typing import Any
 
 class BaseProvider(ABC):
     name: str = "base"
+    supports_tool_calling: bool = False
 
     @abstractmethod
     async def chat(self, model: str, messages: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:

@@ -9,8 +9,19 @@ class WalletResponse(BaseModel):
     id: UUID
     organization_id: UUID
     balance_fcfa: Decimal
+    reserved_fcfa: Decimal
+    available_fcfa: Decimal
     currency: str
     created_at: datetime
+
+class WalletActivitySummary(BaseModel):
+    balance_fcfa: Decimal
+    reserved_fcfa: Decimal
+    available_fcfa: Decimal
+    total_deposits_fcfa: Decimal
+    total_usage_fcfa: Decimal
+    pending_deposits_fcfa: Decimal
+    transaction_count: int
 
 class TransactionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)

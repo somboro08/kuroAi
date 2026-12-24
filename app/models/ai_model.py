@@ -12,3 +12,8 @@ class AIModel(Base):
     input_price: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
     output_price: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
+    supports_chat: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    supports_streaming: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    supports_vision: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    supports_tools: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    supports_embeddings: Mapped[bool | None] = mapped_column(Boolean, nullable=True)

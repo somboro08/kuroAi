@@ -1,4 +1,5 @@
 import asyncio
+from decimal import Decimal
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -27,12 +28,19 @@ def test_chat_stream_relays_deltas_before_provider_finishes(monkeypatch):
     usage_records = []
     monkeypatch.setattr(provider_registry, "get_provider", lambda model: provider)
     monkeypatch.setattr(chat_service, "record_usage", lambda db, **values: usage_records.append(values))
+    monkeypatch.setattr(chat_service, "resolve_organization", lambda db, user, project_id: SimpleNamespace(id=uuid4()))
+    monkeypatch.setattr(chat_service, "get_or_create_wallet", lambda db, organization_id: SimpleNamespace(balance_fcfa=Decimal("1000")))
+    monkeypatch.setattr(chat_service, "estimate_chat_cost", lambda *args: Decimal("1"))
+    monkeypatch.setattr(chat_service, "actual_chat_cost", lambda *args: Decimal("1"))
+    monkeypatch.setattr(chat_service, "reserve_wallet_funds", lambda *args, **kwargs: None)
+    monkeypatch.setattr(chat_service, "settle_wallet_reservation", lambda *args, **kwargs: None)
 
     async def consume():
         events = await chat_service.stream_chat_completion(
-            object(),
+            SimpleNamespace(scalar=lambda query: True, get=lambda model, slug: SimpleNamespace(active=True, supports_chat=True, supports_streaming=True, supports_tools=True)),
             SimpleNamespace(id=uuid4()),
             ChatCompletionRequest(model="gpt-5", messages=[{"role": "user", "content": "hello"}], stream=True),
+            authenticated_project_id=uuid4(),
         )
         role_chunk = await anext(events)
         text_chunk = await anext(events)
@@ -62,12 +70,19 @@ def test_chat_stream_logs_provider_errors_and_terminates(monkeypatch):
 
     monkeypatch.setattr(provider_registry, "get_provider", lambda model: FailingProvider())
     monkeypatch.setattr(chat_service, "record_usage", lambda db, **values: usage_records.append(values))
+    monkeypatch.setattr(chat_service, "resolve_organization", lambda db, user, project_id: SimpleNamespace(id=uuid4()))
+    monkeypatch.setattr(chat_service, "get_or_create_wallet", lambda db, organization_id: SimpleNamespace(balance_fcfa=Decimal("1000")))
+    monkeypatch.setattr(chat_service, "estimate_chat_cost", lambda *args: Decimal("1"))
+    monkeypatch.setattr(chat_service, "actual_chat_cost", lambda *args: Decimal("1"))
+    monkeypatch.setattr(chat_service, "reserve_wallet_funds", lambda *args, **kwargs: None)
+    monkeypatch.setattr(chat_service, "settle_wallet_reservation", lambda *args, **kwargs: None)
 
     async def consume():
         events = await chat_service.stream_chat_completion(
-            object(),
+            SimpleNamespace(scalar=lambda query: True, get=lambda model, slug: SimpleNamespace(active=True, supports_chat=True, supports_streaming=True, supports_tools=True)),
             SimpleNamespace(id=uuid4()),
             ChatCompletionRequest(model="gpt-5", messages=[{"role": "user", "content": "hello"}], stream=True),
+            authenticated_project_id=uuid4(),
         )
         frames = [event async for event in events]
         assert any('"type":"provider_error"' in frame for frame in frames)

@@ -1,0 +1,322 @@
+"""Workspace lifecycle control plane; code execution is delegated to a separate runtime."""
+from datetime import datetime, timedelta, timezone
+import re
+from uuid import UUID
+
+import httpx
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.models.agent_task import AgentTask
+from app.models.agent_workspace import AgentWorkspace
+from app.schemas.agent_workspaces import (
+    AgentWorkspaceCreate,
+    AgentWorkspaceExecRequest,
+    AgentWorkspaceExecResponse,
+    AgentWorkspaceFileReadRequest,
+    AgentWorkspaceFileReadResponse,
+    AgentWorkspaceFileWriteRequest,
+    AgentWorkspaceFileWriteResponse,
+)
+from app.services.agent_tasks import get_agent_task
+
+
+def _runtime_config() -> tuple[str, str]:
+    settings = get_settings()
+    base_url = settings.sandbox_runtime_url.strip().rstrip("/")
+    token = settings.sandbox_runtime_token.get_secret_value() if settings.sandbox_runtime_token else ""
+    if not base_url or not token:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Isolated workspace runtime is not configured",
+        )
+    if not base_url.startswith(("https://", "http://")):
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Invalid sandbox runtime URL")
+    return base_url, token
+
+
+def _runtime_request(method: str, path: str, base_url: str, token: str, payload: dict | None = None, *, request_timeout_seconds: float = 10.0) -> dict:
+    try:
+        with httpx.Client(timeout=httpx.Timeout(request_timeout_seconds, connect=3.0), follow_redirects=False) as client:
+            response = client.request(
+                method,
+                f"{base_url}{path}",
+                json=payload,
+                headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+            )
+            response.raise_for_status()
+            return response.json() if response.content else {}
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Isolated workspace runtime request failed",
+        ) from exc
+
+
+def create_agent_workspace(
+    db: Session, user, task_id: UUID, data: AgentWorkspaceCreate
+) -> AgentWorkspace:
+    task = get_agent_task(db, user, task_id)
+    if task.status != "active":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
+    base_url, token = _runtime_config()
+
+    locked_task = db.scalar(select(AgentTask).where(AgentTask.id == task.id).with_for_update())
+    if locked_task is None or locked_task.status != "active":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
+
+    active = db.scalar(
+        select(AgentWorkspace).where(
+            AgentWorkspace.task_id == task.id,
+            AgentWorkspace.status.in_(("provisioning", "ready")),
+        )
+    )
+    if active is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This agent task already has an active workspace")
+
+    settings = get_settings()
+    workspace = AgentWorkspace(
+        task_id=task.id,
+        project_id=task.project_id,
+        created_by=user.id,
+        template=data.template,
+        status="provisioning",
+        idle_timeout_seconds=data.idle_timeout_seconds,
+        cpu_limit=settings.sandbox_default_cpu,
+        memory_limit_mb=settings.sandbox_default_memory_mb,
+        disk_limit_mb=settings.sandbox_default_disk_mb,
+        expires_at=datetime.now(timezone.utc) + timedelta(seconds=data.idle_timeout_seconds),
+    )
+    db.add(workspace)
+    db.commit()
+    db.refresh(workspace)
+
+    try:
+        result = _runtime_request(
+            "POST",
+            "/v1/workspaces",
+            base_url,
+            token,
+            {
+                "workspace_id": str(workspace.id),
+                "template": workspace.template,
+                "idle_timeout_seconds": workspace.idle_timeout_seconds,
+                "resources": {
+                    "cpu": workspace.cpu_limit,
+                    "memory_mb": workspace.memory_limit_mb,
+                    "disk_mb": workspace.disk_limit_mb,
+                },
+            },
+        )
+        if not isinstance(result, dict):
+            raise ValueError("Sandbox runtime returned an invalid workspace response")
+        runtime_id = result.get("id")
+        runtime_status = result.get("status", "provisioning")
+        if (
+            not isinstance(runtime_id, str)
+            or re.fullmatch(r"[A-Za-z0-9_-]{1,128}", runtime_id) is None
+            or runtime_status not in {"provisioning", "ready"}
+        ):
+            raise ValueError("Sandbox runtime returned an invalid workspace response")
+        workspace.runtime_id = runtime_id
+        workspace.status = runtime_status
+        db.commit()
+        db.refresh(workspace)
+        return workspace
+    except (HTTPException, ValueError):
+        db.rollback()
+        workspace = db.get(AgentWorkspace, workspace.id)
+        if workspace is not None:
+            workspace.status = "failed"
+            workspace.error_message = "Workspace provisioning failed; inspect the isolated runtime logs"
+            db.commit()
+        raise
+
+
+def get_agent_workspace(db: Session, user, workspace_id: UUID) -> AgentWorkspace:
+    workspace = db.scalar(
+        select(AgentWorkspace)
+        .join(AgentTask, AgentWorkspace.task_id == AgentTask.id)
+        .where(
+            AgentWorkspace.id == workspace_id,
+            AgentWorkspace.created_by == user.id,
+            AgentTask.created_by == user.id,
+        )
+    )
+    if workspace is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
+    return workspace
+
+
+def list_agent_workspaces(db: Session, user, task_id: UUID) -> list[AgentWorkspace]:
+    task = get_agent_task(db, user, task_id)
+    return list(db.scalars(
+        select(AgentWorkspace)
+        .where(AgentWorkspace.task_id == task.id, AgentWorkspace.created_by == user.id)
+        .order_by(AgentWorkspace.created_at.desc())
+    ).all())
+
+
+def stop_agent_workspace(db: Session, user, workspace_id: UUID) -> AgentWorkspace:
+    workspace = db.scalar(
+        select(AgentWorkspace)
+        .join(AgentTask, AgentWorkspace.task_id == AgentTask.id)
+        .where(
+            AgentWorkspace.id == workspace_id,
+            AgentWorkspace.created_by == user.id,
+            AgentTask.created_by == user.id,
+        )
+        .with_for_update()
+    )
+    if workspace is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
+    if workspace.status == "stopped":
+        return workspace
+    if workspace.status in {"expired", "failed"}:
+        return workspace
+
+    if workspace.runtime_id:
+        base_url, token = _runtime_config()
+        _runtime_request("DELETE", f"/v1/workspaces/{workspace.runtime_id}", base_url, token)
+
+    workspace.status = "stopped"
+    workspace.stopped_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(workspace)
+    return workspace
+
+
+
+def _require_ready_workspace(db: Session, user, workspace_id: UUID) -> AgentWorkspace:
+    workspace = get_agent_workspace(db, user, workspace_id)
+    if workspace.status != "ready" or not workspace.runtime_id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent workspace is not ready")
+    task = db.get(AgentTask, workspace.task_id)
+    if task is None or task.status != "active":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
+    return workspace
+
+
+def execute_agent_workspace_command(
+    db: Session, user, workspace_id: UUID, data: AgentWorkspaceExecRequest
+) -> AgentWorkspaceExecResponse:
+    workspace = _require_ready_workspace(db, user, workspace_id)
+    base_url, token = _runtime_config()
+    result = _runtime_request(
+        "POST",
+        f"/v1/workspaces/{workspace.runtime_id}/exec",
+        base_url,
+        token,
+        data.model_dump(),
+        request_timeout_seconds=data.timeout_seconds + 5,
+    )
+    try:
+        return AgentWorkspaceExecResponse.model_validate(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Invalid response from isolated runtime") from exc
+
+
+def write_agent_workspace_file(
+    db: Session, user, workspace_id: UUID, data: AgentWorkspaceFileWriteRequest
+) -> AgentWorkspaceFileWriteResponse:
+    workspace = _require_ready_workspace(db, user, workspace_id)
+    base_url, token = _runtime_config()
+    result = _runtime_request(
+        "POST",
+        f"/v1/workspaces/{workspace.runtime_id}/files/write",
+        base_url,
+        token,
+        data.model_dump(),
+        request_timeout_seconds=35,
+    )
+    try:
+        return AgentWorkspaceFileWriteResponse.model_validate(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Invalid response from isolated runtime") from exc
+
+
+def read_agent_workspace_file(
+    db: Session, user, workspace_id: UUID, data: AgentWorkspaceFileReadRequest
+) -> AgentWorkspaceFileReadResponse:
+    workspace = _require_ready_workspace(db, user, workspace_id)
+    base_url, token = _runtime_config()
+    result = _runtime_request(
+        "POST",
+        f"/v1/workspaces/{workspace.runtime_id}/files/read",
+        base_url,
+        token,
+        data.model_dump(),
+        request_timeout_seconds=35,
+    )
+    try:
+        return AgentWorkspaceFileReadResponse.model_validate(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Invalid response from isolated runtime") from exc
+
+
+
+def cleanup_expired_agent_workspaces(db: Session, *, batch_size: int = 25) -> int:
+    """Stop expired external workspaces; leave failures eligible for the next retry."""
+    now = datetime.now(timezone.utc)
+    expired = list(
+        db.scalars(
+            select(AgentWorkspace)
+            .where(
+                AgentWorkspace.expires_at <= now,
+                AgentWorkspace.status.in_(("provisioning", "ready")),
+            )
+            .order_by(AgentWorkspace.expires_at.asc())
+            .limit(batch_size)
+            .with_for_update()
+        ).all()
+    )
+    cleaned = 0
+    for workspace in expired:
+        if workspace.runtime_id:
+            try:
+                base_url, token = _runtime_config()
+                _runtime_request("DELETE", f"/v1/workspaces/{workspace.runtime_id}", base_url, token)
+            except HTTPException:
+                # Do not mark it expired until the runtime confirms deletion.
+                # The worker will retry on its next pass.
+                db.rollback()
+                continue
+        workspace.status = "expired"
+        workspace.stopped_at = now
+        workspace.error_message = None
+        db.commit()
+        cleaned += 1
+    return cleaned
+
+
+
+def heartbeat_agent_workspace(db: Session, user, workspace_id: UUID) -> AgentWorkspace:
+    """Renew the idle lease for an owned, ready workspace after verified activity."""
+    workspace = db.scalar(
+        select(AgentWorkspace)
+        .join(AgentTask, AgentWorkspace.task_id == AgentTask.id)
+        .where(
+            AgentWorkspace.id == workspace_id,
+            AgentWorkspace.created_by == user.id,
+            AgentTask.created_by == user.id,
+        )
+        .with_for_update()
+    )
+    if workspace is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
+    task = db.get(AgentTask, workspace.task_id)
+    now = datetime.now(timezone.utc)
+    if workspace.status != "ready" or not workspace.runtime_id or task is None or task.status != "active":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent workspace is not active")
+    expires_at = workspace.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at <= now:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Agent workspace has expired")
+    workspace.last_activity_at = now
+    workspace.expires_at = now + timedelta(seconds=workspace.idle_timeout_seconds)
+    db.commit()
+    db.refresh(workspace)
+    return workspace

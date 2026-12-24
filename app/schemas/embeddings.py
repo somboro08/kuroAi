@@ -1,14 +1,18 @@
-from typing import Any
+from uuid import UUID
 from pydantic import BaseModel, Field
+
 
 class EmbeddingsRequest(BaseModel):
     model: str = Field(min_length=1, max_length=100)
     input: str | list[str]
+    project_id: UUID | None = None
+
 
 class EmbeddingData(BaseModel):
     object: str = "embedding"
     index: int
     embedding: list[float]
+
 
 class EmbeddingsResponse(BaseModel):
     object: str = "list"

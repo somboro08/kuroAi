@@ -8,6 +8,7 @@ class UsageLogResponse(BaseModel):
     id: UUID
     api_key_id: UUID | None
     project_id: UUID | None
+    agent_task_id: UUID | None = None
     model: str
     provider: str
     input_tokens: int
@@ -17,6 +18,8 @@ class UsageLogResponse(BaseModel):
     provider_cost: Decimal
     customer_price: Decimal
     status: str
+    tool_calls_count: int = 0
+    cache_hit: bool = False
     created_at: datetime
 
 class UsagePageResponse(BaseModel):

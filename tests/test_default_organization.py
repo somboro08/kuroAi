@@ -22,4 +22,4 @@ def test_wallet_access_provisions_one_default_organization_and_wallet():
         assert db.scalar(select(func.count()).select_from(Organization)) == 1
         wallet = db.scalar(select(Wallet).where(Wallet.organization_id == first.id))
         assert wallet is not None
-        assert str(wallet.balance_fcfa) == "0.00"
+        assert wallet.balance_fcfa == 0
