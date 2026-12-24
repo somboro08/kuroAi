@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.models.agent_task import AgentTask
 from app.models.agent_workspace import AgentWorkspace
-from app.schemas.agent_workspaces import AgentWorkspaceCreate
+from app.schemas.agent_workspaces import (\n    AgentWorkspaceCreate,\n    AgentWorkspaceExecRequest,\n    AgentWorkspaceExecResponse,\n    AgentWorkspaceFileReadRequest,\n    AgentWorkspaceFileReadResponse,\n    AgentWorkspaceFileWriteRequest,\n    AgentWorkspaceFileWriteResponse,\n)
 from app.services.agent_tasks import get_agent_task
 
 
@@ -29,9 +29,9 @@ def _runtime_config() -> tuple[str, str]:
     return base_url, token
 
 
-def _runtime_request(method: str, path: str, base_url: str, token: str, payload: dict | None = None) -> dict:
+def _runtime_request(method: str, path: str, base_url: str, token: str, payload: dict | None = None, *, request_timeout_seconds: float = 10.0) -> dict:
     try:
-        with httpx.Client(timeout=httpx.Timeout(10.0, connect=3.0), follow_redirects=False) as client:
+        with httpx.Client(timeout=httpx.Timeout(request_timeout_seconds, connect=3.0), follow_redirects=False) as client:
             response = client.request(
                 method,
                 f"{base_url}{path}",
@@ -178,6 +178,74 @@ def stop_agent_workspace(db: Session, user, workspace_id: UUID) -> AgentWorkspac
     db.commit()
     db.refresh(workspace)
     return workspace
+
+
+
+def _require_ready_workspace(db: Session, user, workspace_id: UUID) -> AgentWorkspace:
+    workspace = get_agent_workspace(db, user, workspace_id)
+    if workspace.status != "ready" or not workspace.runtime_id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent workspace is not ready")
+    task = db.get(AgentTask, workspace.task_id)
+    if task is None or task.status != "active":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
+    return workspace
+
+
+def execute_agent_workspace_command(
+    db: Session, user, workspace_id: UUID, data: AgentWorkspaceExecRequest
+) -> AgentWorkspaceExecResponse:
+    workspace = _require_ready_workspace(db, user, workspace_id)
+    base_url, token = _runtime_config()
+    result = _runtime_request(
+        "POST",
+        f"/v1/workspaces/{workspace.runtime_id}/exec",
+        base_url,
+        token,
+        data.model_dump(),
+        request_timeout_seconds=data.timeout_seconds + 5,
+    )
+    try:
+        return AgentWorkspaceExecResponse.model_validate(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Invalid response from isolated runtime") from exc
+
+
+def write_agent_workspace_file(
+    db: Session, user, workspace_id: UUID, data: AgentWorkspaceFileWriteRequest
+) -> AgentWorkspaceFileWriteResponse:
+    workspace = _require_ready_workspace(db, user, workspace_id)
+    base_url, token = _runtime_config()
+    result = _runtime_request(
+        "POST",
+        f"/v1/workspaces/{workspace.runtime_id}/files/write",
+        base_url,
+        token,
+        data.model_dump(),
+        request_timeout_seconds=35,
+    )
+    try:
+        return AgentWorkspaceFileWriteResponse.model_validate(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Invalid response from isolated runtime") from exc
+
+
+def read_agent_workspace_file(
+    db: Session, user, workspace_id: UUID, data: AgentWorkspaceFileReadRequest
+) -> AgentWorkspaceFileReadResponse:
+    workspace = _require_ready_workspace(db, user, workspace_id)
+    base_url, token = _runtime_config()
+    result = _runtime_request(
+        "POST",
+        f"/v1/workspaces/{workspace.runtime_id}/files/read",
+        base_url,
+        token,
+        data.model_dump(),
+        request_timeout_seconds=35,
+    )
+    try:
+        return AgentWorkspaceFileReadResponse.model_validate(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Invalid response from isolated runtime") from exc
 
 
 
