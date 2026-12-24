@@ -4,6 +4,7 @@ import logging
 import os
 import re
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 
@@ -150,6 +151,27 @@ def create_app(*, engine=None, token: str | None = None) -> FastAPI:
             logger.warning("Workspace start failed: %s", exc)
             raise HTTPException(status_code=503, detail="Workspace could not be started") from exc
         return None
+
+    @app.delete("/v1/workspaces/by-workspace/{workspace_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_workspace_by_id(workspace_id: UUID, _: None = Depends(authenticate)):
+        try:
+            runtime_engine.delete_workspace(workspace_id)
+        except RuntimeNotFound as exc:
+            raise HTTPException(status_code=404, detail="Workspace not found") from exc
+        except RuntimeUnavailable as exc:
+            logger.warning("Workspace orphan cleanup failed: %s", exc)
+            raise HTTPException(status_code=503, detail="Workspace could not be deleted") from exc
+        return None
+
+    @app.get("/v1/storage/workspaces/{workspace_id}")
+    def read_workspace_storage_usage(workspace_id: UUID, _: None = Depends(authenticate)):
+        try:
+            return runtime_engine.storage_usage(workspace_id)
+        except RuntimeNotFound as exc:
+            raise HTTPException(status_code=404, detail="Workspace storage not found") from exc
+        except RuntimeUnavailable as exc:
+            logger.warning("Workspace storage usage unavailable: %s", exc)
+            raise HTTPException(status_code=503, detail="Workspace storage usage is unavailable") from exc
 
     @app.delete("/v1/workspaces/{runtime_id}", status_code=status.HTTP_204_NO_CONTENT)
     def delete_workspace(runtime_id: str, _: None = Depends(authenticate)):

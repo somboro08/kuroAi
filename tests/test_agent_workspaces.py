@@ -174,7 +174,7 @@ def test_expired_workspace_is_deleted_from_runtime_and_marked_expired(monkeypatc
         assert cleaned == 1
         assert workspace.status == "expired"
         assert workspace.stopped_at is not None
-        assert calls == [("POST", "/v1/workspaces"), ("DELETE", "/v1/workspaces/runner-expired")]
+        assert calls == [("POST", "/v1/workspaces"), ("DELETE", f"/v1/workspaces/by-workspace/{workspace.id}")]
 
 
 def test_expired_workspace_is_not_marked_expired_when_runtime_delete_fails(monkeypatch):

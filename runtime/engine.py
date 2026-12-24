@@ -358,24 +358,71 @@ class DockerRuntime:
             raise RuntimeExecutionError("Workspace file exceeds the transfer limit")
         return {"path": safe_path, "content_base64": base64.b64encode(raw).decode("ascii"), "size_bytes": len(raw)}
 
+    def delete_workspace(self, workspace_id: UUID) -> None:
+        """Remove managed containers and storage even when provisioning left no container."""
+        volume_name = f"kuroai-ws-data-{workspace_id.hex}"
+        try:
+            labels_raw = self._run("volume", "inspect", "--format", "{{json .Labels}}", volume_name)
+        except RuntimeUnavailable as exc:
+            if "No such volume" in str(exc):
+                return
+            raise
+        try:
+            labels = json.loads(labels_raw)
+        except (ValueError, TypeError) as exc:
+            raise RuntimeNotFound("Workspace storage not found") from exc
+        if labels.get("kuroai.managed") != "true" or labels.get("kuroai.workspace_id") != str(workspace_id):
+            raise RuntimeNotFound("Workspace storage not found")
+        container_ids = self._run("ps", "-aq", "--filter", "label=kuroai.managed=true", "--filter", f"label=kuroai.workspace_id={workspace_id}").splitlines()
+        for container_id in filter(None, container_ids):
+            if not CONTAINER_ID_RE.fullmatch(container_id):
+                raise RuntimeUnavailable("Docker returned an invalid workspace container id")
+            raw = self._run("inspect", "--format", "{{json .Config.Labels}}", container_id)
+            try:
+                container_labels = json.loads(raw)
+            except (ValueError, TypeError) as exc:
+                raise RuntimeNotFound("Workspace container not found") from exc
+            if container_labels.get("kuroai.managed") != "true" or container_labels.get("kuroai.workspace_id") != str(workspace_id):
+                raise RuntimeNotFound("Workspace container not found")
+            self._run("rm", "-f", container_id)
+        try:
+            self._run("volume", "rm", volume_name)
+        except RuntimeUnavailable as exc:
+            if "No such volume" not in str(exc):
+                raise
+
     def delete(self, container_id: str) -> None:
         try:
             self._assert_managed_workspace(container_id)
         except RuntimeNotFound:
-            # Runtime TTL cleanup and control-plane cleanup may race; DELETE stays idempotent.
             return
-        volume_name = self._workspace_volume_for_container(container_id)
+        raw = self._run("inspect", "--format", '{{ index .Config.Labels "kuroai.workspace_id" }}', container_id)
         try:
-            self._run("rm", "-f", container_id)
+            workspace_id = UUID(raw)
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise RuntimeNotFound("Workspace not found") from exc
+        self.delete_workspace(workspace_id)
+
+    def storage_usage(self, workspace_id: UUID) -> dict:
+        """Return Docker-reported usage; None means the driver has no measurement."""
+        volume_name = f"kuroai-ws-data-{workspace_id.hex}"
+        try:
+            raw = self._run("volume", "inspect", "--format", "{{json .}}", volume_name)
         except RuntimeUnavailable as exc:
-            if "No such container" not in str(exc):
-                raise
-        if volume_name:
-            try:
-                self._run("volume", "rm", volume_name)
-            except RuntimeUnavailable as exc:
-                if "No such volume" not in str(exc):
-                    raise
+            if "No such volume" in str(exc):
+                raise RuntimeNotFound("Workspace storage not found") from exc
+            raise
+        try:
+            volume = json.loads(raw)
+            labels = volume.get("Labels") or {}
+            usage = volume.get("UsageData") or {}
+            size, refs = usage.get("Size"), usage.get("RefCount")
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise RuntimeUnavailable("Docker returned invalid volume metadata") from exc
+        if labels.get("kuroai.managed") != "true" or labels.get("kuroai.workspace_id") != str(workspace_id):
+            raise RuntimeNotFound("Workspace storage not found")
+        available = isinstance(size, int) and size >= 0
+        return {"workspace_id": str(workspace_id), "volume_name": volume_name, "usage_bytes": size if available else None, "reference_count": refs if isinstance(refs, int) and refs >= 0 else None, "measurement_available": available}
 
     def stop(self, container_id: str) -> None:
         self._assert_managed_workspace(container_id)

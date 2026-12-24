@@ -21,6 +21,12 @@ class FakeRuntime:
     def delete(self, runtime_id):
         self.deleted.append(runtime_id)
 
+    def delete_workspace(self, workspace_id):
+        self.deleted.append(f"workspace:{workspace_id}")
+
+    def storage_usage(self, workspace_id):
+        return {"workspace_id": str(workspace_id), "volume_name": "kuroai-ws-data-test", "usage_bytes": 4096, "reference_count": 1, "measurement_available": True}
+
 
 def payload():
     return {
@@ -71,6 +77,55 @@ def test_runtime_rejects_unbounded_resources():
         headers={"Authorization": "Bearer runtime-secret"},
     )
     assert response.status_code == 422
+
+
+def test_runtime_workspace_id_cleanup_is_authenticated():
+    runtime = FakeRuntime()
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    workspace_id = str(uuid4())
+    assert client.delete(f"/v1/workspaces/by-workspace/{workspace_id}").status_code == 401
+    response = client.delete(f"/v1/workspaces/by-workspace/{workspace_id}", headers={"Authorization": "Bearer runtime-secret"})
+    assert response.status_code == 204
+    assert runtime.deleted == [f"workspace:{workspace_id}"]
+
+
+def test_runtime_storage_usage_is_authenticated():
+    runtime = FakeRuntime()
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    workspace_id = str(uuid4())
+    assert client.get(f"/v1/storage/workspaces/{workspace_id}").status_code == 401
+    response = client.get(f"/v1/storage/workspaces/{workspace_id}", headers={"Authorization": "Bearer runtime-secret"})
+    assert response.status_code == 200
+    assert response.json()["usage_bytes"] == 4096
+
+
+def test_docker_storage_usage_marks_unsupported_measurement_unknown():
+    import json
+    from runtime.engine import DockerRuntime
+    workspace_id = uuid4()
+    runtime = DockerRuntime({})
+    runtime._run = lambda *args, **kwargs: json.dumps({"Labels": {"kuroai.managed": "true", "kuroai.workspace_id": str(workspace_id)}, "UsageData": {"Size": -1, "RefCount": 1}})
+    usage = runtime.storage_usage(workspace_id)
+    assert usage["usage_bytes"] is None
+    assert usage["measurement_available"] is False
+
+
+def test_docker_workspace_cleanup_removes_orphan_volume_without_container():
+    import json
+    from runtime.engine import DockerRuntime
+    workspace_id = uuid4()
+    calls = []
+    def fake_run(*args, **kwargs):
+        calls.append(args)
+        if args[:3] == ("volume", "inspect", "--format"):
+            return json.dumps({"Labels": {"kuroai.managed": "true", "kuroai.workspace_id": str(workspace_id)}})
+        if args[:2] == ("ps", "-aq"):
+            return ""
+        return ""
+    runtime = DockerRuntime({})
+    runtime._run = fake_run
+    runtime.delete_workspace(workspace_id)
+    assert ("volume", "rm", f"kuroai-ws-data-{workspace_id.hex}") in calls
 
 
 def test_runtime_deletes_only_valid_container_ids():

@@ -309,15 +309,14 @@ def cleanup_expired_agent_workspaces(db: Session, *, batch_size: int = 25) -> in
     )
     cleaned = 0
     for workspace in expired:
-        if workspace.runtime_id:
-            try:
-                base_url, token = _runtime_config()
-                _runtime_request("DELETE", f"/v1/workspaces/{workspace.runtime_id}", base_url, token)
-            except HTTPException:
-                # Do not mark it expired until the runtime confirms deletion.
-                # The worker will retry on its next pass.
-                db.rollback()
-                continue
+        try:
+            base_url, token = _runtime_config()
+            # Workspace-ID cleanup also catches storage created before a container ID was returned.
+            _runtime_request("DELETE", f"/v1/workspaces/by-workspace/{workspace.id}", base_url, token)
+        except HTTPException:
+            # Do not mark it expired until the runtime confirms deletion.
+            db.rollback()
+            continue
         workspace.status = "expired"
         workspace.stopped_at = now
         workspace.error_message = None
