@@ -30,7 +30,7 @@ PROVIDER_QUEUE_WAIT_SECONDS=10
 CIRCUIT_BREAKER_ENABLED=true
 ```
 
-The limits are configurable through the corresponding `RATE_LIMIT_*`, `PROVIDER_*` and `CIRCUIT_BREAKER_*` environment variables. The concurrency slots provide bounded admission/waiting, not a durable background job queue. Long-running asynchronous jobs still need a dedicated worker and durable job lifecycle before being exposed as an API feature.
+The limits are configurable through the corresponding `RATE_LIMIT_*`, `PROVIDER_*` and `CIRCUIT_BREAKER_*` environment variables. The concurrency slots provide bounded admission/waiting. For durable asynchronous completions, KuroAI also exposes `POST /api/v1/chat/jobs` and `GET /api/v1/chat/jobs/{id}` backed by Redis Streams and a separate worker (`python -m app.workers.chat_worker`, included in Docker Compose). The worker stores status/result in PostgreSQL, acknowledges completed messages, and marks abandoned in-flight jobs failed rather than replaying a possibly billed upstream request. Configure Redis persistence/managed durability for production.
 
 ## Complexity-based routing
 
