@@ -289,3 +289,31 @@ def cleanup_expired_agent_workspaces(db: Session, *, batch_size: int = 25) -> in
         db.commit()
         cleaned += 1
     return cleaned
+
+
+
+def heartbeat_agent_workspace(db: Session, user, workspace_id: UUID) -> AgentWorkspace:
+    """Renew the idle lease for an owned, ready workspace after verified activity."""
+    workspace = db.scalar(
+        select(AgentWorkspace)
+        .join(AgentTask, AgentWorkspace.task_id == AgentTask.id)
+        .where(
+            AgentWorkspace.id == workspace_id,
+            AgentWorkspace.created_by == user.id,
+            AgentTask.created_by == user.id,
+        )
+        .with_for_update()
+    )
+    if workspace is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
+    task = db.get(AgentTask, workspace.task_id)
+    now = datetime.now(timezone.utc)
+    if workspace.status != "ready" or not workspace.runtime_id or task is None or task.status != "active":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent workspace is not active")
+    if workspace.expires_at <= now:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Agent workspace has expired")
+    workspace.last_activity_at = now
+    workspace.expires_at = now + timedelta(seconds=workspace.idle_timeout_seconds)
+    db.commit()
+    db.refresh(workspace)
+    return workspace
