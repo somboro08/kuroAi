@@ -112,6 +112,8 @@ def list_admin_models(user: CurrentUser, db: DbSession) -> AdminModelList:
 def create_admin_model(data: AdminModelCreate, user: CurrentUser, db: DbSession) -> AdminModelItem:
     require_platform_admin(user)
     _validate_model_provider(data.slug, data.provider)
+    if data.active and data.supports_chat is not True:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A model must have verified chat support before it can be activated")
     if db.get(AIModel, data.slug) is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A model with this identifier already exists")
     model = AIModel(
@@ -141,6 +143,10 @@ def update_admin_model(model_slug: str, data: AdminModelUpdate, user: CurrentUse
     if model is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found in the catalog")
     changes = data.model_dump(exclude_unset=True)
+    final_active = changes.get("active", model.active)
+    final_chat = changes.get("supports_chat", model.supports_chat)
+    if final_active and final_chat is not True:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Verify chat support before activating this model")
     if not changes:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="No model changes supplied")
     for field, value in changes.items():
