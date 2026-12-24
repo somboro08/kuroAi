@@ -21,9 +21,16 @@ def upgrade() -> None:
     ):
         op.add_column("ai_models", sa.Column(name, sa.Boolean(), nullable=True))
 
-    # Existing adapters expose chat and streaming interfaces. This records
-    # adapter-level support only; model-specific vision/tool support stays unknown.
-    op.execute("UPDATE ai_models SET supports_chat = TRUE, supports_streaming = TRUE")
+    # Backfill only capabilities that the current adapters make clear.
+    op.execute("UPDATE ai_models SET supports_vision = FALSE, supports_embeddings = FALSE")
+    op.execute(
+        "UPDATE ai_models SET supports_chat = TRUE, supports_streaming = TRUE "
+        "WHERE slug NOT LIKE 'text-embedding-%'"
+    )
+    op.execute(
+        "UPDATE ai_models SET supports_chat = FALSE, supports_streaming = FALSE "
+        "WHERE slug LIKE 'text-embedding-%'"
+    )
     op.execute(
         "UPDATE ai_models SET supports_embeddings = TRUE "
         "WHERE provider = 'openai' AND slug LIKE 'text-embedding-%'"
