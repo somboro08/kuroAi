@@ -71,6 +71,7 @@ def run_case(client: httpx.Client, base_url: str, api_key: str, project_id: str,
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
             "estimated_cost_fcfa": round(estimated_cost, 8),
+            "cache_hit": bool(usage.get("cache_hit", False)),
             "error": body.get("detail") or body.get("error", {}).get("message") if not success else None,
         }
     except (httpx.HTTPError, ValueError) as exc:
@@ -87,6 +88,7 @@ def run_case(client: httpx.Client, base_url: str, api_key: str, project_id: str,
             "input_tokens": 0,
             "output_tokens": 0,
             "estimated_cost_fcfa": 0,
+            "cache_hit": False,
             "error": type(exc).__name__,
         }
 
@@ -110,6 +112,8 @@ def summarize(results: list[dict]) -> dict:
             "input_tokens": sum(row["input_tokens"] for row in rows),
             "output_tokens": sum(row["output_tokens"] for row in rows),
             "estimated_cost_fcfa": round(sum(row["estimated_cost_fcfa"] for row in rows), 8),
+            "cache_hits": sum(row["cache_hit"] for row in rows),
+            "cache_hit_rate": round(sum(row["cache_hit"] for row in rows) / len(rows), 4),
             "error_statuses": dict(Counter(str(row["http_status"]) for row in rows if not row["success"])),
         }
     return output
