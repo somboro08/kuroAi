@@ -135,15 +135,20 @@ def settle_wallet_reservation(
     if actual_amount_fcfa < 0:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Settlement amount cannot be negative")
     reservation = db.scalar(
+        select(WalletReservation).where(WalletReservation.reference == reference)
+    )
+    if reservation is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wallet reservation not found")
+    wallet = db.scalar(select(Wallet).where(Wallet.id == reservation.wallet_id).with_for_update())
+    if wallet is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wallet not found")
+    reservation = db.scalar(
         select(WalletReservation).where(WalletReservation.reference == reference).with_for_update()
     )
     if reservation is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wallet reservation not found")
     if reservation.status != "pending":
         return reservation
-    wallet = db.scalar(select(Wallet).where(Wallet.id == reservation.wallet_id).with_for_update())
-    if wallet is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wallet not found")
 
     wallet.reserved_fcfa = max(Decimal("0"), wallet.reserved_fcfa - reservation.amount_fcfa)
     available_after_release = max(Decimal("0"), wallet.balance_fcfa - wallet.reserved_fcfa)
@@ -176,13 +181,18 @@ def settle_wallet_reservation(
 def release_wallet_reservation(db: Session, reference: str, metadata: dict | None = None) -> WalletReservation | None:
     """Release a pending hold after an upstream failure or cancellation."""
     reservation = db.scalar(
+        select(WalletReservation).where(WalletReservation.reference == reference)
+    )
+    if reservation is None:
+        return None
+    wallet = db.scalar(select(Wallet).where(Wallet.id == reservation.wallet_id).with_for_update())
+    if wallet is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wallet not found")
+    reservation = db.scalar(
         select(WalletReservation).where(WalletReservation.reference == reference).with_for_update()
     )
     if reservation is None or reservation.status != "pending":
         return reservation
-    wallet = db.scalar(select(Wallet).where(Wallet.id == reservation.wallet_id).with_for_update())
-    if wallet is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wallet not found")
     wallet.reserved_fcfa = max(Decimal("0"), wallet.reserved_fcfa - reservation.amount_fcfa)
     reservation.status = "released"
     reservation.settled_at = datetime.now(timezone.utc)
