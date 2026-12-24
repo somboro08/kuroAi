@@ -77,6 +77,15 @@ def update_pricing(model_slug: str, data: PricingRuleUpdate, user: CurrentUser, 
     return _pricing_item(model, rule)
 
 
+def _validate_model_capabilities(slug: str, provider: str, capabilities: dict) -> None:
+    if capabilities.get("supports_vision") is True:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Vision is not implemented by the current chat schema and provider adapters")
+    if capabilities.get("supports_tools") is True and provider not in {"openai", "anthropic"}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Tool calling is not implemented by this provider adapter")
+    if capabilities.get("supports_embeddings") is True and not (provider == "openai" and slug.startswith("text-embedding-")):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Embeddings are currently implemented only for OpenAI text-embedding models")
+
+
 def _model_item(model: AIModel) -> AdminModelItem:
     return AdminModelItem(
         slug=model.slug,
@@ -112,6 +121,7 @@ def list_admin_models(user: CurrentUser, db: DbSession) -> AdminModelList:
 def create_admin_model(data: AdminModelCreate, user: CurrentUser, db: DbSession) -> AdminModelItem:
     require_platform_admin(user)
     _validate_model_provider(data.slug, data.provider)
+    _validate_model_capabilities(data.slug, data.provider, data.model_dump())
     if data.active and data.supports_chat is not True:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A model must have verified chat support before it can be activated")
     if db.get(AIModel, data.slug) is not None:
@@ -143,6 +153,7 @@ def update_admin_model(model_slug: str, data: AdminModelUpdate, user: CurrentUse
     if model is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found in the catalog")
     changes = data.model_dump(exclude_unset=True)
+    _validate_model_capabilities(model.slug, model.provider, changes)
     final_active = changes.get("active", model.active)
     final_chat = changes.get("supports_chat", model.supports_chat)
     if final_active and final_chat is not True:
