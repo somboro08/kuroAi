@@ -52,3 +52,27 @@ class ExecCommandResponse(BaseModel):
     duration_ms: int
     timed_out: bool
     output_limited: bool
+
+
+class WorkspaceFileWriteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    path: str = Field(min_length=1, max_length=512)
+    content_base64: str = Field(min_length=1, max_length=262144)
+
+
+class WorkspaceFileReadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    path: str = Field(min_length=1, max_length=512)
+
+
+class WorkspaceFileWriteResponse(BaseModel):
+    path: str
+    size_bytes: int
+
+
+class WorkspaceFileReadResponse(BaseModel):
+    path: str
+    content_base64: str
+    size_bytes: int
