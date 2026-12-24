@@ -19,7 +19,6 @@ class UsageLogResponse(BaseModel):
     customer_price: Decimal
     status: str
     tool_calls_count: int = 0
-    cache_hit: bool = False
     created_at: datetime
 
 class UsagePageResponse(BaseModel):
