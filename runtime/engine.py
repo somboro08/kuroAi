@@ -264,8 +264,8 @@ class DockerRuntime:
             raw = base64.b64decode(content_base64, validate=True)
         except (ValueError, TypeError) as exc:
             raise ValueError("File content must be valid base64") from exc
-        if not raw or len(raw) > 192 * 1024:
-            raise ValueError("File content must be between 1 byte and 192 KiB")
+        if not raw or len(raw) > 180 * 1024:
+            raise ValueError("File content must be between 1 byte and 180 KiB")
         encoded = base64.b64encode(raw).decode("ascii")
         result = self.exec_command(
             container_id,
@@ -297,7 +297,7 @@ class DockerRuntime:
             raw = base64.b64decode(encoded, validate=False)
         except (ValueError, TypeError) as exc:
             raise RuntimeExecutionError("Workspace returned invalid file data") from exc
-        if len(raw) > 192 * 1024:
+        if len(raw) > 180 * 1024:
             raise RuntimeExecutionError("Workspace file exceeds the transfer limit")
         return {"path": safe_path, "content_base64": base64.b64encode(raw).decode("ascii"), "size_bytes": len(raw)}
 
