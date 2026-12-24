@@ -83,8 +83,6 @@ python scripts/evaluate_models.py \
   --project-id "$KUROAI_PROJECT_ID" \
   --dataset evals/sample.jsonl \
   --models gpt-5-mini,gpt-5,auto \
-  --input-rate 1000 \
-  --output-rate 5000 \
   --output benchmark-report.json
 ```
 
