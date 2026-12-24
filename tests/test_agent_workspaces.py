@@ -146,3 +146,54 @@ def test_failed_runtime_provisioning_is_recorded(monkeypatch):
         failed = db.query(AgentWorkspace).one()
         assert failed.status == "failed"
         assert failed.runtime_id is None
+
+
+
+def test_expired_workspace_is_deleted_from_runtime_and_marked_expired(monkeypatch):
+    engine = make_db()
+    calls = []
+    monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
+    monkeypatch.setattr(
+        workspace_service,
+        "_runtime_request",
+        lambda method, path, base, token, payload=None: (
+            calls.append((method, path)) or {}
+        ),
+    )
+
+    with Session(engine) as db:
+        user, task = setup_task(db)
+        workspace = workspace_service.create_agent_workspace(db, user, task.id, AgentWorkspaceCreate())
+        workspace.expires_at = workspace.created_at.replace(year=workspace.created_at.year - 1)
+        db.commit()
+
+        cleaned = workspace_service.cleanup_expired_agent_workspaces(db)
+
+        assert cleaned == 1
+        assert workspace.status == "expired"
+        assert workspace.stopped_at is not None
+        assert calls[-1] == ("DELETE", "/v1/workspaces/runner-live") or calls[-1][0] == "DELETE"
+
+
+def test_expired_workspace_is_not_marked_expired_when_runtime_delete_fails(monkeypatch):
+    engine = make_db()
+    monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
+    monkeypatch.setattr(
+        workspace_service,
+        "_runtime_request",
+        lambda *args, **kwargs: (_ for _ in ()).throw(HTTPException(status_code=502, detail="runner down")),
+    )
+
+    with Session(engine) as db:
+        user, task = setup_task(db)
+        workspace = workspace_service.create_agent_workspace(
+            db, user, task.id, AgentWorkspaceCreate()
+        )
+        workspace.expires_at = workspace.created_at.replace(year=workspace.created_at.year - 1)
+        db.commit()
+
+        cleaned = workspace_service.cleanup_expired_agent_workspaces(db)
+
+        assert cleaned == 0
+        assert workspace.status == "ready"
+        assert workspace.stopped_at is None
