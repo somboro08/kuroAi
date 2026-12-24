@@ -100,6 +100,8 @@ def summarize(results: list[dict]) -> dict:
     for model, rows in groups.items():
         latencies = [row["latency_ms"] for row in rows]
         successes = [row for row in rows if row["success"]]
+        successful_tasks = [row for row in successes if row["expected_match"] and row["json_valid"] and row["tool_match"]]
+        total_cost = sum(row["estimated_cost_fcfa"] for row in rows)
         output[model] = {
             "requests": len(rows),
             "success_rate": round(len(successes) / len(rows), 4),
@@ -110,7 +112,9 @@ def summarize(results: list[dict]) -> dict:
             "latency_p95_ms": round(percentile(latencies, 95), 2),
             "input_tokens": sum(row["input_tokens"] for row in rows),
             "output_tokens": sum(row["output_tokens"] for row in rows),
-            "estimated_cost_fcfa": round(sum(row["estimated_cost_fcfa"] for row in rows), 8),
+            "estimated_cost_fcfa": round(total_cost, 8),
+            "task_success_rate": round(len(successful_tasks) / len(rows), 4),
+            "cost_per_successful_task_fcfa": round(total_cost / len(successful_tasks), 8) if successful_tasks else None,
             "cache_hits": sum(row["cache_hit"] for row in rows),
             "cache_hit_rate": round(sum(row["cache_hit"] for row in rows) / len(rows), 4),
             "error_statuses": dict(Counter(str(row["http_status"]) for row in rows if not row["success"])),
