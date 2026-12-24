@@ -1,4 +1,6 @@
 from decimal import Decimal
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -14,6 +16,7 @@ class AdminPricingItem(BaseModel):
     display_name: str
     provider: str
     model_active: bool
+    billing_mode: Literal["chat", "embedding"] = "chat"
     input_fcfa_per_million: Decimal | None = None
     output_fcfa_per_million: Decimal | None = None
     rule_active: bool = False
