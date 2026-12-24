@@ -66,6 +66,7 @@ class DockerRuntime:
             "--network", "none",
             "--restart=no",
             "--init",
+            "--log-driver", "none",
             "--read-only",
             "--user", "10001:10001",
             "--workdir", "/workspace",
