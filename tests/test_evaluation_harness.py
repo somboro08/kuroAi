@@ -13,4 +13,6 @@ def test_evaluation_harness_is_valid_python_and_reports_cache_metrics():
     assert "def main" in source
     assert summary["gpt-5"]["cache_hits"] == 1
     assert summary["gpt-5"]["cache_hit_rate"] == 0.5
+    assert summary["gpt-5"]["task_success_rate"] == 1.0
+    assert summary["gpt-5"]["cost_per_successful_task_fcfa"] == 0.1
     assert summary["gpt-5"]["latency_p50_ms"] == 10
