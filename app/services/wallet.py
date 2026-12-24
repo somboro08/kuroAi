@@ -105,6 +105,20 @@ def require_pricing_rule(db: Session, model_slug: str, provider: str) -> Pricing
     return rule
 
 
+def require_embedding_pricing_rule(db: Session, model_slug: str, provider: str) -> PricingRule:
+    rule = pricing_rule(db, model_slug, provider)
+    if rule is None or rule.input_fcfa_per_million <= 0:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"Embedding pricing is not configured for model '{model_slug}'. Contact the workspace administrator.")
+    return rule
+
+
+def estimate_embedding_cost(db: Session, model_slug: str, provider: str, input_tokens: int) -> Decimal:
+    rule = require_embedding_pricing_rule(db, model_slug, provider)
+    if input_tokens <= 0:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Embedding input must contain at least one token")
+    return Decimal(input_tokens) * rule.input_fcfa_per_million / Decimal(1_000_000)
+
+
 def estimate_chat_cost(db: Session, model_slug: str, provider: str, messages: list[str], max_tokens: int | None) -> Decimal:
     rule = require_pricing_rule(db, model_slug, provider)
     estimated_input = sum(len(message) for message in messages)
