@@ -43,8 +43,8 @@ async def record_provider_failure(provider: str, error: ProviderRequestError) ->
     settings = get_settings()
     if not settings.circuit_breaker_enabled:
         return
-    # A 429 is quota feedback, not evidence that the provider is unhealthy.
-    if error.status_code == 429:
+    # 4xx responses are request/quota feedback, not provider-health failures.
+    if error.status_code is not None and error.status_code < 500:
         return
     try:
         client = get_redis()
