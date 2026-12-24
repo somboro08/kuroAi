@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     provider_concurrency_lease_seconds: int = 600
     model_routing_enabled: bool = False
     model_routing_json: str = ""
+    model_fallbacks_json: str = ""
 
 @lru_cache
 def get_settings() -> Settings:
