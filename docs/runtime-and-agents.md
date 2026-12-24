@@ -49,7 +49,7 @@ Non-streaming requests can use an explicit one-hop fallback map through `MODEL_F
 
 ## Coding-agent tool protocol
 
-Chat completions accept OpenAI-compatible `tools` and `tool_choice` fields. The tool schema must be registered as verified on the model in the admin catalog. The current tool-call adapter is enabled for the OpenAI-compatible provider only. Anthropic and Gemini requests with tools are rejected until their adapters have full request/response/streaming normalization and tests.
+Chat completions accept OpenAI-compatible `tools` and `tool_choice` fields. The tool schema must be registered as verified on the model in the admin catalog. OpenAI-compatible and Anthropic adapters normalize tool definitions, tool-call results and streaming deltas into the same OpenAI-style protocol. Gemini tool calling remains disabled until its adapter has equivalent request/response/streaming normalization and tests.
 
 Typical loop:
 
