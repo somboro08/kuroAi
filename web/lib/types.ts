@@ -27,5 +27,6 @@ export type AdminPricingItem = {
 };
 export type AdminPricingList = { items: AdminPricingItem[] };
 
-export type ModelCapabilities = { supports_chat: boolean | null; supports_streaming: boolean | null; supports_vision: boolean | null; supports_tools: boolean | null; supports_embeddings: boolean | null };\nexport type AdminModelItem = { slug: string; display_name: string; provider: "openai" | "anthropic" | "gemini"; context_window: number; active: boolean } & ModelCapabilities;
+export type ModelCapabilities = { supports_chat: boolean | null; supports_streaming: boolean | null; supports_vision: boolean | null; supports_tools: boolean | null; supports_embeddings: boolean | null };
+export type AdminModelItem = { slug: string; display_name: string; provider: "openai" | "anthropic" | "gemini"; context_window: number; active: boolean } & ModelCapabilities;
 export type AdminModelList = { items: AdminModelItem[] };
