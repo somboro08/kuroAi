@@ -2,7 +2,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.models.ai_model import AIModel
@@ -44,7 +44,7 @@ def test_catalog_pricing_status_uses_the_billing_rules_not_model_metadata():
         assert models[0][1] is False
 
         rule = db.scalar(
-            __import__("sqlalchemy").select(PricingRule).where(PricingRule.model_slug == "text-embedding-3-small")
+            select(PricingRule).where(PricingRule.model_slug == "text-embedding-3-small")
         )
         rule.output_fcfa_per_million = Decimal("200")
         db.commit()
