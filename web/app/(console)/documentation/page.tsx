@@ -38,7 +38,8 @@ for chunk in stream:
 print()`;
 
 export default function DocumentationPage() {
-  const docsUrl = `${API_URL.replace(/\\/api\\/v1\\/?$/, "")}/docs`;
+  const docsBase = API_URL.endsWith("/api/v1") ? API_URL.slice(0, -7) : API_URL;
+  const docsUrl = `${docsBase}/docs`;
   return <>
     <PageHeader eyebrow="Ressources" title="Documentation" description="Références de l’API et exemples d’intégration KuroAI." action={<a href={docsUrl} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-md border border-line bg-white px-3 text-[13px] font-medium hover:bg-secondary">Ouvrir Swagger<ArrowUpRight size={14} /></a>} />
 
