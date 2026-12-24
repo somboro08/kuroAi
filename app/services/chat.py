@@ -16,6 +16,7 @@ from app.providers.registry import provider_registry
 from app.providers.registry import provider_name_for_model
 from app.schemas.chat import ChatCompletionRequest
 from app.services.usage import record_usage
+from app.services.resilience import check_provider_circuit, record_provider_failure, record_provider_success
 from app.services.wallet import actual_chat_cost, debit_wallet, estimate_chat_cost, get_or_create_wallet, resolve_organization
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
         provider_name = provider_name_for_model(data.model)
         provider = provider_registry.get_provider(data.model)
         provider_name = provider.name
+        await check_provider_circuit(provider_name)
     except ProviderConfigurationError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except ProviderError as exc:
@@ -88,6 +90,7 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
             if not role_sent:
                 yield sse({**base, "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]})
             request_status = "success"
+            await record_provider_success(provider_name)
             if input_tokens or output_tokens:
                 yield sse({**base, "choices": [], "usage": {"prompt_tokens": input_tokens, "completion_tokens": output_tokens, "total_tokens": input_tokens + output_tokens}})
         except asyncio.CancelledError:
@@ -95,7 +98,8 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
             raise
         except ProviderConfigurationError as exc:
             yield sse({"error": {"message": str(exc), "type": "provider_configuration_error"}})
-        except ProviderRequestError:
+        except ProviderRequestError as exc:
+            await record_provider_failure(provider_name, exc)
             yield sse({"error": {"message": "AI provider request failed", "type": "provider_error"}})
         except Exception:
             logger.exception("Unexpected error while streaming a provider response")
@@ -123,6 +127,8 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
     if project_id is not None and db.scalar(select(Project).join(Organization).where(Project.id == project_id, Organization.owner_id == user.id)) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
     catalog_model = db.get(AIModel, data.model)
+    if catalog_model is not None and not catalog_model.active:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model is not active in the catalog")
     if catalog_model is not None and catalog_model.supports_chat is False:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Chat completions are disabled for this model in the catalog")
     if data.stream and catalog_model is not None and catalog_model.supports_streaming is False:
@@ -143,11 +149,14 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
     try:
         provider = provider_registry.get_provider(data.model)
         provider_name = provider.name
+        await check_provider_circuit(provider_name)
         result = await provider.chat(model=data.model, messages=[message.model_dump() for message in data.messages], temperature=data.temperature, max_tokens=data.max_tokens)
         request_status = "success"
+        await record_provider_success(provider_name)
     except ProviderConfigurationError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except ProviderRequestError as exc:
+        await record_provider_failure(provider_name, exc)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="AI provider request failed") from exc
     except ProviderError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
