@@ -202,3 +202,105 @@ def test_expired_workspace_is_not_marked_expired_when_runtime_delete_fails(monke
         assert cleaned == 0
         assert workspace.status == "ready"
         assert workspace.stopped_at is None
+
+
+def test_workspace_exec_is_proxied_only_for_owner_and_active_task(monkeypatch):
+    engine = make_db()
+    calls = []
+    monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
+    monkeypatch.setattr(
+        workspace_service,
+        "_runtime_request",
+        lambda method, path, base, token, payload=None, **kwargs: (
+            calls.append((method, path, payload, kwargs))
+            or {
+                "exit_code": 0,
+                "stdout": "ok",
+                "stderr": "",
+                "duration_ms": 12,
+                "timed_out": False,
+                "output_limited": False,
+            }
+        ),
+    )
+    from app.schemas.agent_workspaces import AgentWorkspaceExecRequest
+
+    with Session(engine) as db:
+        user, task = setup_task(db)
+        workspace = workspace_service.create_agent_workspace(db, user, task.id, AgentWorkspaceCreate())
+        result = workspace_service.execute_agent_workspace_command(
+            db, user, workspace.id,
+            AgentWorkspaceExecRequest(argv=["python", "-c", "print('ok')"], timeout_seconds=20),
+        )
+        assert result.stdout == "ok"
+        assert calls[-1][0:2] == ("POST", "/v1/workspaces/runner-workspace_123/exec")
+        assert calls[-1][3]["request_timeout_seconds"] == 25
+
+
+def test_workspace_file_read_write_proxy_validates_owner_and_payload(monkeypatch):
+    import base64
+
+    engine = make_db()
+    calls = []
+    monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
+
+    def fake_request(method, path, base, token, payload=None, **kwargs):
+        calls.append((method, path, payload))
+        if path.endswith("/write"):
+            return {"path": payload["path"], "size_bytes": len(base64.b64decode(payload["content_base64"]))}
+        raw = b"hello"
+        return {"path": payload["path"], "content_base64": base64.b64encode(raw).decode("ascii"), "size_bytes": len(raw)}
+
+    monkeypatch.setattr(workspace_service, "_runtime_request", fake_request)
+    from app.schemas.agent_workspaces import AgentWorkspaceFileReadRequest, AgentWorkspaceFileWriteRequest
+
+    with Session(engine) as db:
+        user, task = setup_task(db)
+        workspace = workspace_service.create_agent_workspace(db, user, task.id, AgentWorkspaceCreate())
+        write = workspace_service.write_agent_workspace_file(
+            db, user, workspace.id,
+            AgentWorkspaceFileWriteRequest(path="src/main.py", content_base64=base64.b64encode(b"print(1)").decode("ascii")),
+        )
+        read = workspace_service.read_agent_workspace_file(
+            db, user, workspace.id, AgentWorkspaceFileReadRequest(path="src/main.py"),
+        )
+        assert write.size_bytes == 8
+        assert base64.b64decode(read.content_base64) == b"hello"
+        assert calls[-2][1].endswith("/files/write")
+        assert calls[-1][1].endswith("/files/read")
+
+
+def test_workspace_exec_rejects_non_owner_and_non_ready_workspace(monkeypatch):
+    engine = make_db()
+    from app.schemas.agent_workspaces import AgentWorkspaceExecRequest
+
+    with Session(engine) as db:
+        user, task = setup_task(db)
+        other = User(fullname="Not owner", email=f"{uuid4()}@example.test", password_hash="unused")
+        db.add(other)
+        db.commit()
+        workspace = AgentWorkspace(
+            task_id=task.id,
+            project_id=task.project_id,
+            created_by=user.id,
+            template="python",
+            status="provisioning",
+            runtime_id="runner-not-ready",
+            idle_timeout_seconds=1800,
+            cpu_limit="1",
+            memory_limit_mb=1024,
+            disk_limit_mb=2048,
+            expires_at=task.created_at,
+        )
+        db.add(workspace)
+        db.commit()
+        with pytest.raises(HTTPException) as error:
+            workspace_service.execute_agent_workspace_command(
+                db, user, workspace.id, AgentWorkspaceExecRequest(argv=["id"]),
+            )
+        assert error.value.status_code == 409
+        with pytest.raises(HTTPException) as error:
+            workspace_service.execute_agent_workspace_command(
+                db, other, workspace.id, AgentWorkspaceExecRequest(argv=["id"]),
+            )
+        assert error.value.status_code == 404
