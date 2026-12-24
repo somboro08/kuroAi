@@ -24,7 +24,7 @@ from app.services.model_routing import resolve_chat_model
 from app.services.model_fallback import resolve_fallback_model
 from app.services.provider_concurrency import provider_concurrency_slot
 from app.services.response_cache import build_chat_cache_key, get_cached_chat_completion, set_cached_chat_completion
-from app.services.wallet import actual_chat_cost, debit_wallet, estimate_chat_cost, get_or_create_wallet, resolve_organization
+from app.services.wallet import actual_chat_cost, estimate_chat_cost, get_or_create_wallet, release_wallet_reservation, reserve_wallet_funds, resolve_organization, settle_wallet_reservation
 
 logger = logging.getLogger(__name__)
 
@@ -63,14 +63,19 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
     organization = None
     if project_id is not None:
         organization = resolve_organization(db, user, project_id)
-        wallet = get_or_create_wallet(db, organization.id)
+        get_or_create_wallet(db, organization.id)
         estimated_cost = estimate_chat_cost(db, model_slug, provider_name, [(message.content or "") for message in data.messages], data.max_tokens)
-        if wallet.balance_fcfa < estimated_cost:
-            raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
+        wallet_reservation_reference = f"usage_{uuid4().hex}"
+        reserve_wallet_funds(db, organization.id, estimated_cost, wallet_reservation_reference, {"model": model_slug, "provider": provider_name, "kind": "chat_stream"})
 
     task_reserved_cost = Decimal("0")
     if data.agent_task_id is not None:
-        task_reserved_cost = reserve_agent_task_iteration(db, user, project_id, data.agent_task_id, estimated_cost)
+        try:
+            task_reserved_cost = reserve_agent_task_iteration(db, user, project_id, data.agent_task_id, estimated_cost)
+        except Exception:
+            if organization is not None:
+                release_wallet_reservation(db, wallet_reservation_reference, {"reason": "agent_budget_reservation_failed"})
+            raise
 
     messages = [message.model_dump(exclude_none=True) for message in data.messages]
     started_at = perf_counter()
@@ -144,8 +149,12 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
                     latency_ms=int((perf_counter() - started_at) * 1000), status=request_status,
                     agent_task_id=data.agent_task_id, tool_calls_count=len(tool_call_indices),
                 )
-                if request_status == "success" and organization is not None and actual_amount > 0:
-                    debit_wallet(db, organization.id, actual_amount, f"usage_{uuid4().hex}", {"model": model_slug, "provider": provider_name})
+                if organization is not None:
+                    settle_wallet_reservation(
+                        db, wallet_reservation_reference,
+                        actual_amount if request_status == "success" else Decimal("0"),
+                        {"model": model_slug, "provider": provider_name, "request_status": request_status},
+                    )
             except Exception:
                 db.rollback()
                 logger.exception("Failed to persist streamed usage or wallet debit")
@@ -221,11 +230,15 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
             cached_result["usage"]["cache_hit"] = True
             return cached_result
 
-    if wallet.balance_fcfa < estimated_cost:
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
+    wallet_reservation_reference = f"usage_{uuid4().hex}"
+    reserve_wallet_funds(db, organization.id, estimated_cost, wallet_reservation_reference, {"model": model_slug, "provider": provider_name, "kind": "chat"})
     task_reserved_cost = Decimal("0")
     if data.agent_task_id is not None:
-        task_reserved_cost = reserve_agent_task_iteration(db, user, project_id, data.agent_task_id, estimated_cost)
+        try:
+            task_reserved_cost = reserve_agent_task_iteration(db, user, project_id, data.agent_task_id, estimated_cost)
+        except Exception:
+            release_wallet_reservation(db, wallet_reservation_reference, {"reason": "agent_budget_reservation_failed"})
+            raise
     started_at = perf_counter()
     result: dict[str, Any] = {}
     actual_amount = Decimal("0")
@@ -283,8 +296,12 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
                 latency_ms=int((perf_counter() - started_at) * 1000), status=request_status,
                 agent_task_id=data.agent_task_id, tool_calls_count=tool_calls_count,
             )
-            if request_status == "success" and project_id is not None and actual_amount > 0:
-                debit_wallet(db, organization.id, actual_amount, f"usage_{uuid4().hex}", {"model": model_slug, "provider": provider_name})
+            if project_id is not None:
+                settle_wallet_reservation(
+                    db, wallet_reservation_reference,
+                    actual_amount if request_status == "success" else Decimal("0"),
+                    {"model": model_slug, "provider": provider_name, "request_status": request_status},
+                )
         except Exception:
             db.rollback()
         if data.agent_task_id is not None and task_reserved_cost > 0:
