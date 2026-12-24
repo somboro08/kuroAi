@@ -1,24 +1,35 @@
 # `@kuroai/sdk`
 
-Official TypeScript SDK for the KuroAI API. Uses the standard Fetch API and has no runtime dependencies.
+TypeScript client source for the KuroAI API. The SDK is currently in the repository and has **not yet been published to npm**.
 
-## Install
+## Install from this repository
+
+From the repository root:
 
 ```bash
-npm install @kuroai/sdk
+npm install ./sdk/kuro-js
 ```
 
+After the first npm release, the package will be installable with `npm install @kuroai/sdk`. Do not use that command before publication.
+
 ## Quickstart
+
+Create a project and an API key in the KuroAI console, then set `KUROAI_API_KEY` to the generated key. API keys are scoped to their project.
 
 ```ts
 import { KuroAI } from "@kuroai/sdk";
 
-const client = new KuroAI({ apiKey: "kuro_sk_live_..." });
+const client = new KuroAI({
+  apiKey: process.env.KUROAI_API_KEY!,
+  baseURL: process.env.KUROAI_BASE_URL ?? "http://localhost:8000/api/v1",
+});
 const completion = await client.chat.completions.create({
   model: "gpt-5",
   messages: [{ role: "user", content: "Say hello in French." }],
 });
-console.log(completion.choices[0].message.content);
+if (!(Symbol.asyncIterator in Object(completion))) {
+  console.log(completion.choices[0]?.message.content);
+}
 ```
 
 ## Streaming
@@ -39,15 +50,17 @@ if (Symbol.asyncIterator in Object(result)) {
 
 ## Embeddings and models
 
+The client currently exposes `embeddings.create(...)` and `models.list()`. Embeddings billing and usage attribution must be completed and enabled on the server before using embeddings in a billable production workflow.
+
 ```ts
-const vectors = await client.embeddings.create({ model: "text-embedding-3-small", input: ["KuroAI", "Unified AI API"] });
 const models = await client.models.list();
+console.log(models.data.map((model) => model.id));
 ```
 
 Pass `baseURL` to target another KuroAI deployment. Requests use `Authorization: Bearer`. See [`examples/`](examples/) for complete scripts.
 
 Streaming uses Server-Sent Events and relays provider text deltas as they arrive. Provider credentials must be configured on the KuroAI server.
 
-## Publish to npm
+## npm release
 
-Set the GitHub secret `NPM_TOKEN` to an npm publish token. Tag a release `js-v0.1.0`; GitHub Actions builds the package and publishes `@kuroai/sdk` with provenance.
+The npm workflow is tag-triggered. Configure the `NPM_TOKEN` secret and npm publishing permissions before creating a `js-v*` release tag. Until then, install from the repository as shown above.
