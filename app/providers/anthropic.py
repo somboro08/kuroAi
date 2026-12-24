@@ -6,7 +6,7 @@ from app.core.config import get_settings
 from app.providers.base import BaseProvider
 from app.providers.errors import ProviderRequestError
 from app.providers.http import post_json, post_sse
-from app.providers.keyring import get_provider_api_key
+from app.providers.keyring import call_with_provider_keys, stream_with_provider_keys
 
 
 def _convert_messages(messages: list[dict[str, Any]]) -> tuple[str | None, list[dict[str, Any]]]:
@@ -79,7 +79,6 @@ class AnthropicProvider(BaseProvider):
 
     def __init__(self) -> None:
         settings = get_settings()
-        self.api_key = get_provider_api_key("anthropic")
         self.base_url = settings.anthropic_base_url.rstrip("/")
 
     def _payload(self, model: str, messages: list[dict[str, Any]], kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -103,10 +102,13 @@ class AnthropicProvider(BaseProvider):
 
     async def chat(self, model: str, messages: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
         payload = self._payload(model, messages, kwargs)
-        result = await post_json(
-            f"{self.base_url}/messages",
-            {"x-api-key": self.api_key, "anthropic-version": "2023-06-01"},
-            payload,
+        result = await call_with_provider_keys(
+            "anthropic",
+            lambda api_key: post_json(
+                f"{self.base_url}/messages",
+                {"x-api-key": api_key, "anthropic-version": "2023-06-01"},
+                payload,
+            ),
         )
         content = result.get("content", [])
         text = "".join(block.get("text", "") for block in content if block.get("type") == "text")
@@ -146,10 +148,13 @@ class AnthropicProvider(BaseProvider):
     async def stream_chat(self, model: str, messages: list[dict[str, Any]], **kwargs: Any) -> AsyncIterator[dict[str, Any]]:
         payload = self._payload(model, messages, kwargs)
         payload["stream"] = True
-        async for frame in post_sse(
-            f"{self.base_url}/messages",
-            {"x-api-key": self.api_key, "anthropic-version": "2023-06-01"},
-            payload,
+        async for frame in stream_with_provider_keys(
+            "anthropic",
+            lambda api_key: post_sse(
+                f"{self.base_url}/messages",
+                {"x-api-key": api_key, "anthropic-version": "2023-06-01"},
+                payload,
+            ),
         ):
             try:
                 event = frame["event"]
