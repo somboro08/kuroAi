@@ -46,8 +46,8 @@ async def create_embeddings(db: Session, principal: RequestPrincipal, data: Embe
     catalog_model = db.get(AIModel, data.model)
     if catalog_model is not None and not catalog_model.active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model is not active in the catalog")
-    if catalog_model is not None and catalog_model.supports_embeddings is False:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Embeddings are disabled for this model in the catalog")
+    if catalog_model is not None and catalog_model.supports_embeddings is not True:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Embedding support is not verified for this model in the catalog")
 
     try:
         provider = provider_registry.get_provider(data.model)
