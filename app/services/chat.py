@@ -210,15 +210,19 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
             if data.agent_task_id is not None:
                 reserve_agent_task_iteration(db, user, project_id, data.agent_task_id, Decimal("0"))
             cached_usage = cached_result.get("usage") or {}
+            cached_model = cached_result.get("model", model_slug)
+            cached_provider = provider_name_for_model(cached_model)
             record_usage(
-                db, api_key_id=api_key_id, project_id=project_id, model=cached_result.get("model", model_slug),
-                provider=provider_name, input_tokens=int(cached_usage.get("prompt_tokens", 0)),
+                db, api_key_id=api_key_id, project_id=project_id, model=cached_model,
+                provider=cached_provider, input_tokens=int(cached_usage.get("prompt_tokens", 0)),
                 output_tokens=int(cached_usage.get("completion_tokens", 0)), latency_ms=0, status="success",
                 agent_task_id=data.agent_task_id, cache_hit=True,
             )
             cached_result["id"] = f"chatcmpl-kuro-cache-{uuid4().hex}"
             cached_result["created"] = int(time())
-            cached_result.setdefault("usage", {})["cache_hit"] = True
+            if not isinstance(cached_result.get("usage"), dict):
+                cached_result["usage"] = {}
+            cached_result["usage"]["cache_hit"] = True
             return cached_result
 
     if wallet.balance_fcfa < estimated_cost:
