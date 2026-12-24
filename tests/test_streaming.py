@@ -32,7 +32,8 @@ def test_chat_stream_relays_deltas_before_provider_finishes(monkeypatch):
     monkeypatch.setattr(chat_service, "get_or_create_wallet", lambda db, organization_id: SimpleNamespace(balance_fcfa=Decimal("1000")))
     monkeypatch.setattr(chat_service, "estimate_chat_cost", lambda *args: Decimal("1"))
     monkeypatch.setattr(chat_service, "actual_chat_cost", lambda *args: Decimal("1"))
-    monkeypatch.setattr(chat_service, "debit_wallet", lambda *args, **kwargs: None)
+    monkeypatch.setattr(chat_service, "reserve_wallet_funds", lambda *args, **kwargs: None)
+    monkeypatch.setattr(chat_service, "settle_wallet_reservation", lambda *args, **kwargs: None)
 
     async def consume():
         events = await chat_service.stream_chat_completion(
