@@ -11,6 +11,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.models.auth import Organization, Project, User
+from app.core.config import get_settings
 from app.models.ai_model import AIModel
 from app.providers.errors import ProviderConfigurationError, ProviderError, ProviderRequestError
 from app.providers.registry import provider_registry
@@ -22,6 +23,7 @@ from app.services.agent_tasks import reserve_agent_task_iteration, settle_agent_
 from app.services.model_routing import resolve_chat_model
 from app.services.model_fallback import resolve_fallback_model
 from app.services.provider_concurrency import provider_concurrency_slot
+from app.services.response_cache import build_chat_cache_key, get_cached_chat_completion, set_cached_chat_completion
 from app.services.wallet import actual_chat_cost, debit_wallet, estimate_chat_cost, get_or_create_wallet, resolve_organization
 
 logger = logging.getLogger(__name__)
@@ -193,8 +195,34 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
             fallback_provider_name = provider_name_for_model(fallback_slug)
             fallback_estimated_cost = estimate_chat_cost(db, fallback_slug, fallback_provider_name, [(message.content or "") for message in data.messages], data.max_tokens)
         estimated_cost = max(estimated_cost, fallback_estimated_cost)
-        if wallet.balance_fcfa < estimated_cost:
-            raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
+
+    messages = [message.model_dump(exclude_none=True) for message in data.messages]
+    cache_key = None
+    if data.cache:
+        settings = get_settings()
+        if not settings.response_cache_enabled:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Exact response caching is disabled")
+        if data.temperature != 0 or data.stream or uses_tools or any(message.role not in {"system", "user"} for message in data.messages):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Exact caching requires temperature=0, non-streaming text-only messages and no tools")
+        cache_key = build_chat_cache_key(project_id, f"{data.model}:{model_slug}", messages, data.max_tokens)
+        cached_result = await get_cached_chat_completion(cache_key)
+        if cached_result is not None:
+            if data.agent_task_id is not None:
+                reserve_agent_task_iteration(db, user, project_id, data.agent_task_id, Decimal("0"))
+            cached_usage = cached_result.get("usage") or {}
+            record_usage(
+                db, api_key_id=api_key_id, project_id=project_id, model=cached_result.get("model", model_slug),
+                provider=provider_name, input_tokens=int(cached_usage.get("prompt_tokens", 0)),
+                output_tokens=int(cached_usage.get("completion_tokens", 0)), latency_ms=0, status="success",
+                agent_task_id=data.agent_task_id, cache_hit=True,
+            )
+            cached_result["id"] = f"chatcmpl-kuro-cache-{uuid4().hex}"
+            cached_result["created"] = int(time())
+            cached_result.setdefault("usage", {})["cache_hit"] = True
+            return cached_result
+
+    if wallet.balance_fcfa < estimated_cost:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
     task_reserved_cost = Decimal("0")
     if data.agent_task_id is not None:
         task_reserved_cost = reserve_agent_task_iteration(db, user, project_id, data.agent_task_id, estimated_cost)
@@ -269,4 +297,6 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
     result["created"] = int(time())
     result["model"] = model_slug
     result.setdefault("usage", {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0})
+    if cache_key is not None and request_status == "success":
+        await set_cached_chat_completion(cache_key, result)
     return result
