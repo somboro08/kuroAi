@@ -1,0 +1,92 @@
+"""Ownership, budget and iteration controls for external coding-agent clients."""
+from decimal import Decimal
+from uuid import UUID
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.agent_task import AgentTask
+from app.models.auth import Organization, Project, User
+from app.schemas.agent_tasks import AgentTaskCreate
+
+
+def create_agent_task(db: Session, user: User, data: AgentTaskCreate) -> AgentTask:
+    project = db.scalar(
+        select(Project)
+        .join(Organization, Project.organization_id == Organization.id)
+        .where(Project.id == data.project_id, Organization.owner_id == user.id)
+    )
+    if project is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+    task = AgentTask(
+        project_id=project.id,
+        created_by=user.id,
+        label=data.label.strip(),
+        max_budget_fcfa=data.max_budget_fcfa,
+        max_iterations=data.max_iterations,
+    )
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    return task
+
+
+def get_agent_task(db: Session, user: User, task_id: UUID) -> AgentTask:
+    task = db.scalar(
+        select(AgentTask)
+        .join(Project, AgentTask.project_id == Project.id)
+        .join(Organization, Project.organization_id == Organization.id)
+        .where(AgentTask.id == task_id, Organization.owner_id == user.id)
+    )
+    if task is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent task not found")
+    return task
+
+
+def update_agent_task_status(db: Session, user: User, task_id: UUID, new_status: str) -> AgentTask:
+    task = get_agent_task(db, user, task_id)
+    if task.status != "active":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is no longer active")
+    task.status = new_status
+    db.commit()
+    db.refresh(task)
+    return task
+
+
+def reserve_agent_task_iteration(
+    db: Session,
+    user: User,
+    project_id: UUID,
+    task_id: UUID,
+    estimated_cost: Decimal,
+) -> Decimal:
+    task = db.scalar(select(AgentTask).where(AgentTask.id == task_id).with_for_update())
+    if task is None or task.created_by != user.id or task.project_id != project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent task not found for this project")
+    if task.status != "active":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
+    if task.iteration_count >= task.max_iterations:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Agent task iteration limit reached")
+    if task.spent_fcfa + task.reserved_fcfa + estimated_cost > task.max_budget_fcfa:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Agent task budget would be exceeded")
+    task.iteration_count += 1
+    task.reserved_fcfa += estimated_cost
+    db.commit()
+    return estimated_cost
+
+
+def settle_agent_task_iteration(
+    db: Session,
+    task_id: UUID,
+    reserved_cost: Decimal,
+    actual_cost: Decimal,
+) -> None:
+    task = db.scalar(select(AgentTask).where(AgentTask.id == task_id).with_for_update())
+    if task is None:
+        return
+    task.reserved_fcfa = max(Decimal("0"), task.reserved_fcfa - reserved_cost)
+    task.spent_fcfa += max(Decimal("0"), actual_cost)
+    if task.spent_fcfa + task.reserved_fcfa >= task.max_budget_fcfa:
+        task.status = "budget_exhausted"
+    db.commit()
