@@ -124,7 +124,7 @@ def test_docker_runtime_always_requests_gvisor_without_shell_interpolation(monke
         if args[1:3] == ["info", "--format"]:
             return SimpleNamespace(returncode=0, stdout='{"runsc":{"path":"runsc"}}', stderr="")
         if args[1:3] == ["volume", "inspect"]:
-            value = "true" if "kuroai.managed" in args[3] else str(workspace_id)
+            value = "true" if "kuroai.managed" in args[4] else str(workspace_id)
             return SimpleNamespace(returncode=0, stdout=value, stderr="")
         if args[1] == "create":
             return SimpleNamespace(returncode=0, stdout="c" * 64, stderr="")
