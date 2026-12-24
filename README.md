@@ -41,7 +41,7 @@ python -m pip install ./sdk/kuro-python
 npm install ./sdk/kuro-js
 ```
 
-Consulter les README de chaque SDK pour les exemples, le streaming et les prérequis de publication. Les embeddings ne doivent pas être utilisés dans un workflow de production facturable tant que leur facturation et leur attribution d’usage ne sont pas finalisées côté serveur.
+Consulter les README de chaque SDK pour les exemples, le streaming et les prérequis de publication. Les embeddings OpenAI sont associés à un projet, vérifient une règle de prix d’entrée en FCFA par million de tokens, contrôlent le solde puis enregistrent l’usage et débitent le wallet. Les providers qui ne prennent pas en charge les embeddings les refusent.
 
 ## Usage et facturation
 
