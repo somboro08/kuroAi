@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 from uuid import uuid4
+from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -38,15 +39,16 @@ def test_rate_limit_checks_global_user_project_and_api_key(monkeypatch):
         rate_limit_window_seconds=60,
         rate_limit_global_per_window=1000,
         rate_limit_user_per_window=100,
+        rate_limit_organization_per_window=80,
         rate_limit_project_per_window=50,
         rate_limit_api_key_per_window=40,
     ))
 
     import asyncio
-    asyncio.run(rate_limit.enforce_request_limits(principal()))
+    asyncio.run(rate_limit.enforce_request_limits(principal(), db=SimpleNamespace(scalar=lambda query: uuid4())))
 
     assert fake.call[1] == 4
-    assert len(fake.call[2]) == 9  # Four keys, four limits, and one window TTL.
+    assert len(fake.call[2]) == 9  # Global, user, project, key limits plus the TTL.
 
 
 def test_rate_limit_returns_retry_after_when_exceeded(monkeypatch):
@@ -63,7 +65,7 @@ def test_rate_limit_returns_retry_after_when_exceeded(monkeypatch):
 
     import asyncio
     with pytest.raises(HTTPException) as error:
-        asyncio.run(rate_limit.enforce_request_limits(principal()))
+        asyncio.run(rate_limit.enforce_request_limits(principal(), db=SimpleNamespace(scalar=lambda query: uuid4())))
     assert error.value.status_code == 429
     assert "Retry-After" in error.value.headers
 
