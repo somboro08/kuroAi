@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class WorkspaceResources(BaseModel):
@@ -34,6 +34,15 @@ class ExecCommandRequest(BaseModel):
     stdin: str = Field(default="", max_length=65536)
     timeout_seconds: int = Field(default=30, ge=1, le=120)
     max_output_bytes: int = Field(default=262144, ge=1024, le=262144)
+
+    @field_validator("cwd")
+    @classmethod
+    def workspace_relative_directory(cls, value: str) -> str:
+        if (value != "/workspace" and not value.startswith("/workspace/")):
+            raise ValueError("Working directory must stay inside /workspace")
+        if "\\x00" in value or any(part in {".", ".."} for part in value.split("/")):
+            raise ValueError("Working directory must stay inside /workspace")
+        return value
 
 
 class ExecCommandResponse(BaseModel):
