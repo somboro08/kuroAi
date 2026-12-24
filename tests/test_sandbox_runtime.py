@@ -183,3 +183,59 @@ def test_docker_runtime_refuses_to_fallback_when_runsc_is_missing(monkeypatch):
         "go": "registry.example/go@sha256:" + "c" * 64,
     })
     assert runtime.check_ready() is False
+
+
+def test_runtime_executes_command_only_after_authentication():
+    class ExecRuntime(FakeRuntime):
+        def __init__(self):
+            super().__init__()
+            self.exec_calls = []
+
+        def exec_command(self, runtime_id, argv, **kwargs):
+            self.exec_calls.append((runtime_id, argv, kwargs))
+            return {
+                "exit_code": 0,
+                "stdout": "hello",
+                "stderr": "",
+                "duration_ms": 4,
+                "timed_out": False,
+                "output_limited": False,
+            }
+
+    runtime = ExecRuntime()
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    workspace_id = "d" * 64
+    body = {"argv": ["python", "-c", "print('hello')"], "cwd": "/workspace", "timeout_seconds": 10}
+    denied = client.post(f"/v1/workspaces/{workspace_id}/exec", json=body)
+    allowed = client.post(
+        f"/v1/workspaces/{workspace_id}/exec",
+        json=body,
+        headers={"Authorization": "Bearer runtime-secret"},
+    )
+    assert denied.status_code == 401
+    assert allowed.status_code == 200
+    assert allowed.json()["stdout"] == "hello"
+    assert runtime.exec_calls[0][1] == body["argv"]
+
+
+def test_runtime_exec_rejects_path_traversal_and_extra_fields():
+    runtime = FakeRuntime()
+    runtime.exec_command = lambda *args, **kwargs: {}
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    headers = {"Authorization": "Bearer runtime-secret"}
+    url = f"/v1/workspaces/{'d' * 64}/exec"
+    traversal = client.post(url, json={"argv": ["pwd"], "cwd": "/workspace/../etc"}, headers=headers)
+    extra = client.post(url, json={"argv": ["pwd"], "command": "id"}, headers=headers)
+    assert traversal.status_code == 422
+    assert extra.status_code == 422
+
+
+def test_runtime_exec_rejects_invalid_workspace_id():
+    runtime = FakeRuntime()
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    response = client.post(
+        "/v1/workspaces/not-valid/exec",
+        json={"argv": ["id"]},
+        headers={"Authorization": "Bearer runtime-secret"},
+    )
+    assert response.status_code == 404
