@@ -1,4 +1,3 @@
-from decimal import Decimal
 from math import ceil
 from time import perf_counter
 from uuid import uuid4
