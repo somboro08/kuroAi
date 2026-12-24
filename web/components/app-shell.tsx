@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, BookOpen, Boxes, Building2, CreditCard, KeyRound, LayoutDashboard, LogOut, Menu, Receipt, X, Zap, FolderKanban, Settings } from "lucide-react";
+import { BarChart3, BookOpen, Boxes, Building2, CreditCard, KeyRound, LayoutDashboard, LogOut, Menu, Receipt, X, Zap, FolderKanban, Settings, SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -86,7 +86,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <div className="mt-auto space-y-1 border-t border-line pt-3">
-        {adminAccess.data?.is_admin && <Link href="/admin/pricing" onClick={() => setOpen(false)} className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] ${pathname.startsWith("/admin") ? "bg-[#fff0eb] font-medium text-accent" : "text-muted hover:bg-secondary hover:text-ink"}`}><Settings size={16} />Administration</Link>}
+        {adminAccess.data?.is_admin && <><Link href="/admin/models" onClick={() => setOpen(false)} className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] ${pathname === "/admin/models" ? "bg-[#fff0eb] font-medium text-accent" : "text-muted hover:bg-secondary hover:text-ink"}`}><Boxes size={16} />Catalogue admin</Link><Link href="/admin/pricing" onClick={() => setOpen(false)} className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] ${pathname === "/admin/pricing" ? "bg-[#fff0eb] font-medium text-accent" : "text-muted hover:bg-secondary hover:text-ink"}`}><Settings size={16} />Tarification</Link></>}
         <Link href="/documentation" onClick={() => setOpen(false)} className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] ${pathname === "/documentation" ? "bg-secondary text-ink" : "text-muted hover:bg-secondary hover:text-ink"}`}><BookOpen size={16} />Documentation</Link>
         <button onClick={logout} className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-muted hover:bg-secondary hover:text-danger"><LogOut size={16} />Déconnexion</button>
         <div className="mt-3 flex items-center gap-2.5 border-t border-line px-2 pt-3">
