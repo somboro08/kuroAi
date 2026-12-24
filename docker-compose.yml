@@ -21,6 +21,14 @@ services:
       redis:
         condition: service_started
     restart: unless-stopped
+  workspace-cleaner:
+    build: .
+    env_file: .env
+    command: ["python", "-m", "app.workers.workspace_cleaner"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
   db:
     image: postgres:16-alpine
     environment:
