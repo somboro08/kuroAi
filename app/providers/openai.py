@@ -9,6 +9,7 @@ from app.providers.http import post_json, post_sse
 
 class OpenAIProvider(BaseProvider):
     name = "openai"
+    supports_tool_calling = True
 
     def __init__(self) -> None:
         settings = get_settings()
