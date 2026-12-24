@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.core import config
+from app.services import model_routing
 from app.models.ai_model import AIModel
 from app.models.base import Base
 from app.models.wallet import PricingRule
@@ -49,7 +49,7 @@ def test_complexity_classifier_routes_tool_and_long_context_to_complex():
 
 
 def test_auto_routing_selects_only_active_priced_capable_model(monkeypatch):
-    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(
+    monkeypatch.setattr(model_routing, "get_settings", lambda: SimpleNamespace(
         model_routing_enabled=True,
         model_routing_json='{"simple":"gpt-5-mini","balanced":"gpt-5","complex":"gpt-5-tools"}',
     ))
