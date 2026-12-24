@@ -119,12 +119,17 @@ class DockerRuntime:
     def _assert_managed_workspace(self, container_id: str) -> None:
         if not CONTAINER_ID_RE.fullmatch(container_id):
             raise RuntimeNotFound("Workspace not found")
-        label = self._run(
-            "inspect",
-            "--format",
-            '{{ index .Config.Labels "kuroai.managed" }}',
-            container_id,
-        )
+        try:
+            label = self._run(
+                "inspect",
+                "--format",
+                '{{ index .Config.Labels "kuroai.managed" }}',
+                container_id,
+            )
+        except RuntimeUnavailable as exc:
+            if "No such object" in str(exc) or "No such container" in str(exc):
+                raise RuntimeNotFound("Workspace not found") from exc
+            raise
         if label != "true":
             raise RuntimeNotFound("Workspace not found")
 
@@ -317,7 +322,11 @@ class DockerRuntime:
         return {"path": safe_path, "content_base64": base64.b64encode(raw).decode("ascii"), "size_bytes": len(raw)}
 
     def delete(self, container_id: str) -> None:
-        self._assert_managed_workspace(container_id)
+        try:
+            self._assert_managed_workspace(container_id)
+        except RuntimeNotFound:
+            # Runtime TTL cleanup and control-plane cleanup may race; DELETE stays idempotent.
+            return
         try:
             self._run("rm", "-f", container_id)
         except RuntimeUnavailable as exc:
