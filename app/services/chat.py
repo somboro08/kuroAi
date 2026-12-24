@@ -140,24 +140,32 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
             logger.exception("Unexpected error while streaming a provider response")
             yield sse({"error": {"message": "AI provider stream failed", "type": "provider_error"}})
         finally:
-            try:
-                if request_status == "success" and organization is not None:
+            if request_status == "success" and organization is not None:
+                try:
                     actual_amount = actual_chat_cost(db, model_slug, provider_name, input_tokens, output_tokens)
+                except Exception:
+                    db.rollback()
+                    logger.exception("Failed to calculate streamed usage cost")
+            try:
                 record_usage(
                     db, api_key_id=api_key_id, project_id=project_id, model=model_slug, provider=provider_name,
                     input_tokens=input_tokens, output_tokens=output_tokens,
                     latency_ms=int((perf_counter() - started_at) * 1000), status=request_status,
                     agent_task_id=data.agent_task_id, tool_calls_count=len(tool_call_indices),
                 )
-                if organization is not None:
+            except Exception:
+                db.rollback()
+                logger.exception("Failed to persist streamed usage")
+            if organization is not None:
+                try:
                     settle_wallet_reservation(
                         db, wallet_reservation_reference,
                         actual_amount if request_status == "success" else Decimal("0"),
                         {"model": model_slug, "provider": provider_name, "request_status": request_status},
                     )
-            except Exception:
-                db.rollback()
-                logger.exception("Failed to persist streamed usage or wallet debit")
+                except Exception:
+                    db.rollback()
+                    logger.exception("Failed to settle streamed wallet reservation")
             if data.agent_task_id is not None and task_reserved_cost > 0:
                 try:
                     settle_agent_task_iteration(db, data.agent_task_id, task_reserved_cost, actual_amount if request_status == "success" else Decimal("0"))
@@ -287,23 +295,32 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     finally:
         usage = result.get("usage", {})
-        try:
-            if request_status == "success" and project_id is not None:
+        if request_status == "success" and project_id is not None:
+            try:
                 actual_amount = actual_chat_cost(db, model_slug, provider_name, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0)))
+            except Exception:
+                db.rollback()
+                logger.exception("Failed to calculate chat usage cost")
+        try:
             record_usage(
                 db, api_key_id=api_key_id, project_id=project_id, model=model_slug, provider=provider_name,
                 input_tokens=int(usage.get("prompt_tokens", 0)), output_tokens=int(usage.get("completion_tokens", 0)),
                 latency_ms=int((perf_counter() - started_at) * 1000), status=request_status,
                 agent_task_id=data.agent_task_id, tool_calls_count=tool_calls_count,
             )
-            if project_id is not None:
+        except Exception:
+            db.rollback()
+            logger.exception("Failed to persist chat usage")
+        if project_id is not None:
+            try:
                 settle_wallet_reservation(
                     db, wallet_reservation_reference,
                     actual_amount if request_status == "success" else Decimal("0"),
                     {"model": model_slug, "provider": provider_name, "request_status": request_status},
                 )
-        except Exception:
-            db.rollback()
+            except Exception:
+                db.rollback()
+                logger.exception("Failed to settle chat wallet reservation")
         if data.agent_task_id is not None and task_reserved_cost > 0:
             try:
                 settle_agent_task_iteration(db, data.agent_task_id, task_reserved_cost, actual_amount if request_status == "success" else Decimal("0"))
