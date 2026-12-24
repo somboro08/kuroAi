@@ -1,6 +1,7 @@
 from decimal import Decimal
 from pydantic import BaseModel, ConfigDict
 
+
 class AIModelResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     slug: str
@@ -21,6 +22,7 @@ class ModelListItem(BaseModel):
     context_window: int
     input_price: Decimal
     output_price: Decimal
+    pricing_configured: bool
 
 
 class ModelListResponse(BaseModel):
