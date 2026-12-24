@@ -20,6 +20,7 @@ from app.services.usage import record_usage
 from app.services.resilience import check_provider_circuit, record_provider_failure, record_provider_success
 from app.services.agent_tasks import reserve_agent_task_iteration, settle_agent_task_iteration
 from app.services.model_routing import resolve_chat_model
+from app.services.provider_concurrency import provider_concurrency_slot
 from app.services.wallet import actual_chat_cost, debit_wallet, estimate_chat_cost, get_or_create_wallet, resolve_organization
 
 logger = logging.getLogger(__name__)
@@ -80,11 +81,17 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
     def sse(payload: dict[str, Any]) -> str:
         return f"data: {json.dumps(payload, separators=(',', ':'))}\n\n"
 
+    async def limited_provider_stream() -> AsyncIterator[dict[str, Any]]:
+        async with provider_concurrency_slot(provider_name):
+            async with aclosing(provider.stream_chat(model=model_slug, messages=messages, temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)) as provider_events:
+                async for provider_event in provider_events:
+                    yield provider_event
+
     async def events() -> AsyncIterator[str]:
         nonlocal completion_id, input_tokens, output_tokens, request_status, actual_amount
         role_sent = False
         try:
-            async with aclosing(provider.stream_chat(model=model_slug, messages=messages, temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)) as provider_events:
+            async with aclosing(limited_provider_stream()) as provider_events:
                 async for event in provider_events:
                     event_type = event.get("type")
                     if event_type == "start" and event.get("id"):
@@ -174,7 +181,7 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
     if project_id is not None:
         organization = resolve_organization(db, user, project_id)
         wallet = get_or_create_wallet(db, organization.id)
-        estimated_cost = estimate_chat_cost(db, model_slug, provider_name, [message.content for message in data.messages], data.max_tokens)
+        estimated_cost = estimate_chat_cost(db, model_slug, provider_name, [(message.content or "") for message in data.messages], data.max_tokens)
         if wallet.balance_fcfa < estimated_cost:
             raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
     task_reserved_cost = Decimal("0")
@@ -191,7 +198,8 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
         if data.tools and provider_name != "openai":
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is currently supported only by the OpenAI-compatible adapter")
         await check_provider_circuit(provider_name)
-        result = await provider.chat(model=model_slug, messages=[message.model_dump(exclude_none=True) for message in data.messages], temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)
+        async with provider_concurrency_slot(provider_name):
+            result = await provider.chat(model=model_slug, messages=[message.model_dump(exclude_none=True) for message in data.messages], temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)
         request_status = "success"
         tool_calls_count = len(((result.get("choices") or [{}])[0].get("message") or {}).get("tool_calls") or [])
         await record_provider_success(provider_name)
