@@ -176,8 +176,13 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
         estimated_cost = estimate_chat_cost(db, data.model, provider_name, [message.content for message in data.messages], data.max_tokens)
         if wallet.balance_fcfa < estimated_cost:
             raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
+    task_reserved_cost = Decimal("0")
+    if data.agent_task_id is not None:
+        task_reserved_cost = reserve_agent_task_iteration(db, user, project_id, data.agent_task_id, estimated_cost)
     started_at = perf_counter()
     result: dict[str, Any] = {}
+    actual_amount = Decimal("0")
+    tool_calls_count = 0
     request_status = "error"
     try:
         provider = provider_registry.get_provider(data.model)
@@ -187,6 +192,7 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
         await check_provider_circuit(provider_name)
         result = await provider.chat(model=data.model, messages=[message.model_dump(exclude_none=True) for message in data.messages], temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)
         request_status = "success"
+        tool_calls_count = len(((result.get("choices") or [{}])[0].get("message") or {}).get("tool_calls") or [])
         await record_provider_success(provider_name)
     except ProviderConfigurationError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
@@ -198,12 +204,24 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
     finally:
         usage = result.get("usage", {})
         try:
-            record_usage(db, api_key_id=api_key_id, project_id=project_id, model=data.model, provider=provider_name, input_tokens=int(usage.get("prompt_tokens", 0)), output_tokens=int(usage.get("completion_tokens", 0)), latency_ms=int((perf_counter() - started_at) * 1000), status=request_status)
+            record_usage(
+                db, api_key_id=api_key_id, project_id=project_id, model=data.model, provider=provider_name,
+                input_tokens=int(usage.get("prompt_tokens", 0)), output_tokens=int(usage.get("completion_tokens", 0)),
+                latency_ms=int((perf_counter() - started_at) * 1000), status=request_status,
+                agent_task_id=data.agent_task_id, tool_calls_count=tool_calls_count,
+            )
             if request_status == "success" and project_id is not None:
-                amount = actual_chat_cost(db, data.model, provider_name, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0)))
-                debit_wallet(db, organization.id, amount, f"usage_{uuid4().hex}", {"model": data.model, "provider": provider_name})
+                actual_amount = actual_chat_cost(db, data.model, provider_name, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0)))
+                if actual_amount > 0:
+                    debit_wallet(db, organization.id, actual_amount, f"usage_{uuid4().hex}", {"model": data.model, "provider": provider_name})
         except Exception:
             db.rollback()
+        if data.agent_task_id is not None and task_reserved_cost > 0:
+            try:
+                settle_agent_task_iteration(db, data.agent_task_id, task_reserved_cost, actual_amount if request_status == "success" else Decimal("0"))
+            except Exception:
+                db.rollback()
+                logger.exception("Failed to settle agent task budget")
     result.setdefault("id", f"chatcmpl-kuro-{int(time() * 1000)}")
     result["created"] = int(time())
     result["model"] = data.model
