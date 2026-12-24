@@ -365,4 +365,4 @@ def test_stopped_workspace_gets_retention_deadline_and_is_deleted_afterward(monk
         db.commit()
         assert workspace_service.cleanup_expired_agent_workspaces(db) == 1
         assert workspace.status == "expired"
-        assert calls[-1] == ("DELETE", "/v1/workspaces/runner-retained")
+        assert calls[-1] == ("DELETE", f"/v1/workspaces/by-workspace/{workspace.id}")

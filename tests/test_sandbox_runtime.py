@@ -118,7 +118,7 @@ def test_docker_workspace_cleanup_removes_orphan_volume_without_container():
     def fake_run(*args, **kwargs):
         calls.append(args)
         if args[:3] == ("volume", "inspect", "--format"):
-            return json.dumps({"Labels": {"kuroai.managed": "true", "kuroai.workspace_id": str(workspace_id)}})
+            return json.dumps({"kuroai.managed": "true", "kuroai.workspace_id": str(workspace_id)})
         if args[:2] == ("ps", "-aq"):
             return ""
         return ""
