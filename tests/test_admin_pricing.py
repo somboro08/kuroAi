@@ -174,3 +174,71 @@ def test_pricing_readiness_matches_chat_and_embedding_billing_rules():
     assert is_pricing_configured("text-embedding-3-small", embedding_rule) is True
     embedding_rule.active = False
     assert is_pricing_configured("text-embedding-3-small", embedding_rule) is False
+
+
+def test_admin_can_create_list_update_and_deactivate_supported_model(monkeypatch):
+    from app.api.v1.routes.admin import create_admin_model, list_admin_models, update_admin_model
+    from app.schemas.admin import AdminModelCreate, AdminModelUpdate
+
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(admin_emails="admin@example.test"))
+    engine = database()
+    with Session(engine) as db:
+        admin = user("admin@example.test")
+        created = create_admin_model(
+            AdminModelCreate(
+                slug="gpt-4.1-mini",
+                display_name="GPT 4.1 Mini",
+                provider="openai",
+                context_window=100000,
+                active=True,
+            ),
+            admin,
+            db,
+        )
+        assert created.active is True
+        assert created.context_window == 100000
+
+        listed = list_admin_models(admin, db)
+        assert len(listed.items) == 1
+        assert listed.items[0].slug == "gpt-4.1-mini"
+
+        updated = update_admin_model(
+            "gpt-4.1-mini",
+            AdminModelUpdate(display_name="GPT 4.1 Mini Updated", context_window=128000, active=False),
+            admin,
+            db,
+        )
+        assert updated.display_name == "GPT 4.1 Mini Updated"
+        assert updated.context_window == 128000
+        assert updated.active is False
+
+
+def test_admin_model_catalog_rejects_provider_mismatch(monkeypatch):
+    from app.api.v1.routes.admin import create_admin_model
+    from app.schemas.admin import AdminModelCreate
+
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(admin_emails="admin@example.test"))
+    engine = database()
+    with Session(engine) as db:
+        with pytest.raises(HTTPException) as error:
+            create_admin_model(
+                AdminModelCreate(
+                    slug="gpt-4.1-mini",
+                    display_name="Wrong provider",
+                    provider="anthropic",
+                    context_window=100000,
+                ),
+                user("admin@example.test"),
+                db,
+            )
+        assert error.value.status_code == 422
+
+
+def test_non_admin_cannot_manage_model_catalog(monkeypatch):
+    from app.api.v1.routes.admin import list_admin_models
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(admin_emails="admin@example.test"))
+    engine = database()
+    with Session(engine) as db:
+        with pytest.raises(HTTPException) as error:
+            list_admin_models(user("customer@example.test"), db)
+        assert error.value.status_code == 403
