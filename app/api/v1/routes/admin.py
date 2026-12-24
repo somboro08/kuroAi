@@ -84,6 +84,11 @@ def _model_item(model: AIModel) -> AdminModelItem:
         provider=model.provider,
         context_window=model.context_window,
         active=model.active,
+        supports_chat=model.supports_chat,
+        supports_streaming=model.supports_streaming,
+        supports_vision=model.supports_vision,
+        supports_tools=model.supports_tools,
+        supports_embeddings=model.supports_embeddings,
     )
 
 
@@ -117,6 +122,11 @@ def create_admin_model(data: AdminModelCreate, user: CurrentUser, db: DbSession)
         input_price=0,
         output_price=0,
         active=data.active,
+        supports_chat=data.supports_chat,
+        supports_streaming=data.supports_streaming,
+        supports_vision=data.supports_vision,
+        supports_tools=data.supports_tools,
+        supports_embeddings=data.supports_embeddings,
     )
     db.add(model)
     db.commit()
