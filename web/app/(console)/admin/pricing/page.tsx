@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronUp, CircleAlert, LoaderCircle, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
-import { AdminPricingItem } from "@/lib/types";
+import type { AdminPricingItem } from "@/lib/types";
 import { Card, EmptyState, ErrorState, LoadingSkeleton, PageHeader, StatusBadge, formatFcfa } from "@/components/ui";
 
 type Draft = { input: string; output: string; active: boolean };
