@@ -65,7 +65,7 @@ async def post_sse(url: str, headers: dict[str, str], payload: dict[str, Any], t
     """Retry only before stream data is emitted to avoid duplicate partial output."""
     settings = get_settings()
     attempts = max(0, settings.provider_max_retries) + 1
-    request_timeout = timeout or max(settings.provider_timeout_seconds, 60.0)
+    request_timeout = timeout or max(settings.provider_timeout_seconds, 300.0)
 
     for attempt in range(attempts):
         emitted = False
