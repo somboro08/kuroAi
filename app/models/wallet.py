@@ -15,7 +15,7 @@ class Wallet(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     organization_id: Mapped[UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
-    balance_fcfa: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=Decimal("0"), nullable=False)
+    balance_fcfa: Mapped[Decimal] = mapped_column(Numeric(18, 6), default=Decimal("0"), nullable=False)
     currency: Mapped[str] = mapped_column(String(10), default="FCFA", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
@@ -30,7 +30,7 @@ class Transaction(Base):
     wallet_id: Mapped[UUID] = mapped_column(ForeignKey("wallets.id", ondelete="CASCADE"), nullable=False, index=True)
     type: Mapped[str] = mapped_column(String(20), nullable=False)
     provider: Mapped[str] = mapped_column(String(20), nullable=False)
-    amount_fcfa: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    amount_fcfa: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
     reference: Mapped[str] = mapped_column(String(150), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     metadata_json: Mapped[dict] = mapped_column("metadata", JSON, default=dict, nullable=False)
