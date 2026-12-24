@@ -90,17 +90,20 @@ async def create_embeddings(db: Session, principal: RequestPrincipal, data: Embe
     usage = result.get("usage") or {}
     input_tokens = int(usage.get("prompt_tokens") or usage.get("total_tokens") or estimated_tokens)
     actual_cost = estimate_embedding_cost(db, data.model, provider.name, max(1, input_tokens))
-    record_usage(
-        db,
-        api_key_id=principal.api_key.id if principal.api_key else None,
-        project_id=project_id,
-        model=data.model,
-        provider=provider.name,
-        input_tokens=input_tokens,
-        output_tokens=0,
-        latency_ms=int((perf_counter() - started_at) * 1000),
-        status="success",
-    )
+    try:
+        record_usage(
+            db,
+            api_key_id=principal.api_key.id if principal.api_key else None,
+            project_id=project_id,
+            model=data.model,
+            provider=provider.name,
+            input_tokens=input_tokens,
+            output_tokens=0,
+            latency_ms=int((perf_counter() - started_at) * 1000),
+            status="success",
+        )
+    except Exception:
+        db.rollback()
     settle_wallet_reservation(
         db,
         reservation_reference,
