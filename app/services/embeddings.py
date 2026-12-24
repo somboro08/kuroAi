@@ -17,8 +17,10 @@ from app.services.usage import record_usage
 from app.services.resilience import check_provider_circuit, record_provider_failure, record_provider_success
 from app.services.provider_concurrency import provider_concurrency_slot
 from app.services.wallet import (
-    debit_wallet,
     estimate_embedding_cost,
+    release_wallet_reservation,
+    reserve_wallet_funds,
+    settle_wallet_reservation,
     get_or_create_wallet,
     resolve_organization,
 )
@@ -57,23 +59,32 @@ async def create_embeddings(db: Session, principal: RequestPrincipal, data: Embe
     wallet = get_or_create_wallet(db, organization.id)
     estimated_tokens = _estimated_input_tokens(data.input)
     estimated_cost = estimate_embedding_cost(db, data.model, provider.name, estimated_tokens)
-    if wallet.balance_fcfa < estimated_cost:
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
-
     await check_provider_circuit(provider.name)
+    reservation_reference = f"embedding_{uuid4().hex}"
+    reserve_wallet_funds(
+        db, organization.id, estimated_cost, reservation_reference,
+        {"model": data.model, "provider": provider.name, "kind": "embedding"},
+    )
     started_at = perf_counter()
     try:
         async with provider_concurrency_slot(provider.name):
             result = await provider.embeddings(data.model, data.input)
     except NotImplementedError as exc:
+        release_wallet_reservation(db, reservation_reference, {"reason": "unsupported_embeddings"})
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Embeddings are not supported for this provider or model") from exc
     except ProviderConfigurationError as exc:
+        release_wallet_reservation(db, reservation_reference, {"reason": "provider_configuration_error"})
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except ProviderRequestError as exc:
         await record_provider_failure(provider.name, exc)
+        release_wallet_reservation(db, reservation_reference, {"reason": "provider_request_error"})
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="AI provider request failed") from exc
     except ProviderError as exc:
+        release_wallet_reservation(db, reservation_reference, {"reason": "provider_error"})
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except Exception:
+        release_wallet_reservation(db, reservation_reference, {"reason": "unexpected_provider_error"})
+        raise
 
     await record_provider_success(provider.name)
     usage = result.get("usage") or {}
@@ -90,11 +101,10 @@ async def create_embeddings(db: Session, principal: RequestPrincipal, data: Embe
         latency_ms=int((perf_counter() - started_at) * 1000),
         status="success",
     )
-    debit_wallet(
+    settle_wallet_reservation(
         db,
-        organization.id,
+        reservation_reference,
         actual_cost,
-        f"embedding_{uuid4().hex}",
         {"model": data.model, "provider": provider.name, "input_tokens": input_tokens},
     )
     result.setdefault("object", "list")
