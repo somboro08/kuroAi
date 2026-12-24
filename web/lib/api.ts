@@ -1,4 +1,4 @@
-import type { AdminAccess, AdminModelItem, AdminModelList, AdminPricingItem, AdminPricingList, AIModel, ApiKey, ModelListItem, Organization, Project, TransactionPage, UsagePage, UsageSummary, User, Wallet, WalletActivitySummary } from "@/lib/types";
+import type { AdminAccess, AdminModelItem, AdminModelList, AdminPricingItem, AdminPricingList, ModelCapabilities, AIModel, ApiKey, ModelListItem, Organization, Project, TransactionPage, UsagePage, UsageSummary, User, Wallet, WalletActivitySummary } from "@/lib/types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
@@ -21,8 +21,8 @@ export const api = {
   adminAccess: () => request<AdminAccess>("/admin/access"),
   adminPricing: () => request<AdminPricingList>("/admin/pricing"),
   adminModels: () => request<AdminModelList>("/admin/models"),
-  createAdminModel: (data: { slug: string; display_name: string; provider: "openai" | "anthropic" | "gemini"; context_window: number; active: boolean }) => request<AdminModelItem>("/admin/models", { method: "POST", body: JSON.stringify(data) }),
-  updateAdminModel: (slug: string, data: { display_name?: string; context_window?: number; active?: boolean }) => request<AdminModelItem>(`/admin/models/${encodeURIComponent(slug)}`, { method: "PATCH", body: JSON.stringify(data) }),
+  createAdminModel: (data: { slug: string; display_name: string; provider: "openai" | "anthropic" | "gemini"; context_window: number; active: boolean } & Partial<ModelCapabilities>) => request<AdminModelItem>("/admin/models", { method: "POST", body: JSON.stringify(data) }),
+  updateAdminModel: (slug: string, data: { display_name?: string; context_window?: number; active?: boolean } & Partial<ModelCapabilities>) => request<AdminModelItem>(`/admin/models/${encodeURIComponent(slug)}`, { method: "PATCH", body: JSON.stringify(data) }),
   updateAdminPricing: (modelSlug: string, data: { input_fcfa_per_million: string; output_fcfa_per_million: string; active: boolean }) => request<AdminPricingItem>(`/admin/pricing/${encodeURIComponent(modelSlug)}`, { method: "PUT", body: JSON.stringify(data) }),
   wallet: (organizationId?: string) => request<Wallet>(`/wallet${organizationId ? `?organization_id=${encodeURIComponent(organizationId)}` : ""}`),
   walletSummary: (organizationId?: string) => request<WalletActivitySummary>(`/wallet/summary${organizationId ? `?organization_id=${encodeURIComponent(organizationId)}` : ""}`),
@@ -31,7 +31,7 @@ export const api = {
   transactions: (page = 1, organizationId?: string, transactionType?: string, transactionStatus?: string) => request<TransactionPage>(`/wallet/transactions?page=${page}&page_size=50${organizationId ? `&organization_id=${encodeURIComponent(organizationId)}` : ""}${transactionType ? `&transaction_type=${encodeURIComponent(transactionType)}` : ""}${transactionStatus ? `&transaction_status=${encodeURIComponent(transactionStatus)}` : ""}`),
   models: async () => {
     const response = await request<{ object: "list"; data: ModelListItem[] }>("/models");
-    return response.data.map((model): AIModel => ({ slug: model.id, display_name: model.display_name, provider: model.owned_by, context_window: model.context_window, input_price: model.input_price, output_price: model.output_price, active: true, pricing_configured: model.pricing_configured }));
+    return response.data.map((model): AIModel => ({ slug: model.id, display_name: model.display_name, provider: model.owned_by, context_window: model.context_window, input_price: model.input_price, output_price: model.output_price, active: true, pricing_configured: model.pricing_configured, supports_chat: model.supports_chat, supports_streaming: model.supports_streaming, supports_vision: model.supports_vision, supports_tools: model.supports_tools, supports_embeddings: model.supports_embeddings }));
   },
   projects: () => request<Project[]>("/projects"),
   createProject: (organization_id: string, name: string, description?: string) => request<Project>("/projects", { method: "POST", body: JSON.stringify({ organization_id, name, description }) }),
