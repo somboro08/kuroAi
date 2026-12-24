@@ -58,11 +58,12 @@ Typical loop:
 1. Create a budgeted task with `POST /api/v1/agent-tasks` using a project ID, maximum FCFA budget and maximum model iterations.
 2. Send interactive requests to `POST /api/v1/chat/completions`, or queue a long-running call with `POST /api/v1/chat/jobs` using the returned `agent_task_id`, model, messages and tools. The queued endpoint returns HTTP 202 with a job ID; poll `GET /api/v1/chat/jobs/{id}` until status is `succeeded` or `failed`.
 3. If the model returns `finish_reason: "tool_calls"`, execute only the named tool in your isolated agent runtime.
-4. Append the assistant tool-call message and a `role: "tool"` result message carrying the matching `tool_call_id`.
-5. Continue the conversation until the agent finishes or the task budget/iteration limit is reached.
-6. Mark the task `completed` or `cancelled` using `PATCH /api/v1/agent-tasks/{id}`.
+4. Execute the named tool only inside the isolated runtime. Report its `tool_name`, `duration_ms`, `success` and measured `reported_cost_fcfa` to `POST /api/v1/agent-tasks/{id}/tools`. These tool costs are client-reported telemetry, not independently verified by KuroAI.
+5. Append the assistant tool-call message and a `role: "tool"` result message carrying the matching `tool_call_id`.
+6. Continue the conversation until the agent finishes or the task budget/iteration limit is reached.
+7. Mark the task `completed` or `cancelled` using `PATCH /api/v1/agent-tasks/{id}`.
 
-Task budgets reserve an estimated cost before a model call, settle against actual token usage afterwards, and count failed attempts toward the iteration limit. The project wallet remains the final billing authority. Usage records include task ID and tool-call count. Tool calls are model outputs; KuroAI does not execute them.
+Task budgets reserve an estimated cost before a model call, settle against actual token usage afterwards, and count failed attempts toward the iteration limit. The project wallet remains the final billing authority. Usage records include task ID and tool-call count. Agent task summaries include model spend, reported tool spend, and total budget usage. Tool execution costs are self-reported by the agent runtime and must not be treated as independently metered. Tool calls are model outputs; KuroAI does not execute them.
 
 ## Cost and context discipline
 
@@ -102,7 +103,7 @@ Do not rank models from one aggregate score alone. Track first-pass task success
 
 ## Operational rollout
 
-1. Apply Alembic migrations through `0009_chat_jobs`.
+1. Apply Alembic migrations through `0010_agent_tool_runs`.
 2. Configure provider keys and non-zero pricing for models you intend to expose.
 3. Start the `worker` service and verify queued jobs reach `succeeded` or `failed`.
 4. Mark model capabilities only after provider/model verification.
