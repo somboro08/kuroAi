@@ -1,4 +1,4 @@
-import type { AdminAccess, AdminPricingItem, AdminPricingList, AIModel, ApiKey, ModelListItem, Organization, Project, TransactionPage, UsagePage, UsageSummary, User, Wallet, WalletActivitySummary } from "@/lib/types";
+import type { AdminAccess, AdminModelItem, AdminModelList, AdminPricingItem, AdminPricingList, AIModel, ApiKey, ModelListItem, Organization, Project, TransactionPage, UsagePage, UsageSummary, User, Wallet, WalletActivitySummary } from "@/lib/types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
@@ -20,6 +20,9 @@ export const api = {
   health: () => request<{ status: string }>("/health"),
   adminAccess: () => request<AdminAccess>("/admin/access"),
   adminPricing: () => request<AdminPricingList>("/admin/pricing"),
+  adminModels: () => request<AdminModelList>("/admin/models"),
+  createAdminModel: (data: { slug: string; display_name: string; provider: "openai" | "anthropic" | "gemini"; context_window: number; active: boolean }) => request<AdminModelItem>("/admin/models", { method: "POST", body: JSON.stringify(data) }),
+  updateAdminModel: (slug: string, data: { display_name?: string; context_window?: number; active?: boolean }) => request<AdminModelItem>(`/admin/models/${encodeURIComponent(slug)}`, { method: "PATCH", body: JSON.stringify(data) }),
   updateAdminPricing: (modelSlug: string, data: { input_fcfa_per_million: string; output_fcfa_per_million: string; active: boolean }) => request<AdminPricingItem>(`/admin/pricing/${encodeURIComponent(modelSlug)}`, { method: "PUT", body: JSON.stringify(data) }),
   wallet: (organizationId?: string) => request<Wallet>(`/wallet${organizationId ? `?organization_id=${encodeURIComponent(organizationId)}` : ""}`),
   walletSummary: (organizationId?: string) => request<WalletActivitySummary>(`/wallet/summary${organizationId ? `?organization_id=${encodeURIComponent(organizationId)}` : ""}`),
