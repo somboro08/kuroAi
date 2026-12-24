@@ -23,6 +23,11 @@ class ModelListItem(BaseModel):
     input_price: Decimal
     output_price: Decimal
     pricing_configured: bool
+    supports_chat: bool | None = None
+    supports_streaming: bool | None = None
+    supports_vision: bool | None = None
+    supports_tools: bool | None = None
+    supports_embeddings: bool | None = None
 
 
 class ModelListResponse(BaseModel):
