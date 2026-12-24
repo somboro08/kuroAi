@@ -4,8 +4,10 @@ from sqlalchemy import select
 from app.api.dependencies import CurrentUser, DbSession, is_platform_admin, require_platform_admin
 from app.models.ai_model import AIModel
 from app.models.wallet import PricingRule
-from app.schemas.admin import AdminAccessResponse, AdminPricingItem, AdminPricingList, PricingRuleUpdate
+from app.schemas.admin import AdminAccessResponse, AdminModelCreate, AdminModelItem, AdminModelList, AdminModelUpdate, AdminPricingItem, AdminPricingList, PricingRuleUpdate
 from app.services.pricing import is_pricing_configured, pricing_mode_for_model
+from app.providers.errors import ProviderError
+from app.providers.registry import provider_name_for_model, provider_registry
 
 router = APIRouter(prefix="/admin", tags=["platform administration"])
 
@@ -73,3 +75,69 @@ def update_pricing(model_slug: str, data: PricingRuleUpdate, user: CurrentUser, 
     db.commit()
     db.refresh(rule)
     return _pricing_item(model, rule)
+
+
+def _model_item(model: AIModel) -> AdminModelItem:
+    return AdminModelItem(
+        slug=model.slug,
+        display_name=model.display_name,
+        provider=model.provider,
+        context_window=model.context_window,
+        active=model.active,
+    )
+
+
+def _validate_model_provider(slug: str, provider: str) -> None:
+    try:
+        resolved = provider_name_for_model(slug)
+        provider_registry.get_provider(slug)
+    except ProviderError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Model identifier is not supported by the current provider adapters") from exc
+    if resolved != provider:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Model identifier does not match provider '{provider}'")
+
+
+@router.get("/models", response_model=AdminModelList, summary="List all catalog models")
+def list_admin_models(user: CurrentUser, db: DbSession) -> AdminModelList:
+    require_platform_admin(user)
+    models = db.scalars(select(AIModel).order_by(AIModel.provider, AIModel.slug)).all()
+    return AdminModelList(items=[_model_item(model) for model in models])
+
+
+@router.post("/models", response_model=AdminModelItem, status_code=status.HTTP_201_CREATED, summary="Add a supported model to the catalog")
+def create_admin_model(data: AdminModelCreate, user: CurrentUser, db: DbSession) -> AdminModelItem:
+    require_platform_admin(user)
+    _validate_model_provider(data.slug, data.provider)
+    if db.get(AIModel, data.slug) is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A model with this identifier already exists")
+    model = AIModel(
+        slug=data.slug,
+        display_name=data.display_name.strip(),
+        provider=data.provider,
+        context_window=data.context_window,
+        input_price=0,
+        output_price=0,
+        active=data.active,
+    )
+    db.add(model)
+    db.commit()
+    db.refresh(model)
+    return _model_item(model)
+
+
+@router.patch("/models/{model_slug}", response_model=AdminModelItem, summary="Update catalog metadata or availability")
+def update_admin_model(model_slug: str, data: AdminModelUpdate, user: CurrentUser, db: DbSession) -> AdminModelItem:
+    require_platform_admin(user)
+    model = db.get(AIModel, model_slug)
+    if model is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found in the catalog")
+    changes = data.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="No model changes supplied")
+    for field, value in changes.items():
+        if field == "display_name" and value is not None:
+            value = value.strip()
+        setattr(model, field, value)
+    db.commit()
+    db.refresh(model)
+    return _model_item(model)
