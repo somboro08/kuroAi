@@ -2,7 +2,6 @@
 """Run a repeatable quality, latency and token benchmark against KuroAI."""
 import argparse
 import json
-import statistics
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -26,7 +25,7 @@ def run_case(client: httpx.Client, base_url: str, api_key: str, project_id: str,
         "temperature": 0,
         "max_tokens": case.get("max_tokens", 1024),
     }
-    for field in ("tools", "tool_choice", "cache")
+    for field in ("tools", "tool_choice", "cache"):
         if field in case:
             payload[field] = case[field]
 
