@@ -41,8 +41,6 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Streaming is disabled for this model in the catalog")
     if data.tools and (catalog_model is None or catalog_model.supports_tools is not True):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is not verified as supported for this model")
-    if data.tools and data.tool_choice is not None and not data.tools:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="tool_choice requires tools")
     try:
         provider_name = provider_name_for_model(data.model)
         provider = provider_registry.get_provider(data.model)
