@@ -45,7 +45,7 @@ Then send `"model": "auto"` to `POST /api/v1/chat/completions`. The current dete
 
 Before routing, KuroAI verifies that the chosen model is active, has explicitly verified Chat support, has compatible streaming/tool capability when requested, and has configured non-zero pricing. The response's `model` field identifies the model actually selected. Automatic routing remains disabled by default; review route assignments against your own workload and current provider pricing before enabling it.
 
-Non-streaming requests can use an explicit one-hop fallback map through `MODEL_FALLBACKS_JSON`, for example `{"gpt-5":"claude-sonnet-4"}`. Fallback is attempted only after retryable upstream failures (network errors, 429 or 5xx), never for ordinary 4xx validation errors. KuroAI verifies that the alternate model is active, chat/tool capable as requested and priced, and reserves the higher estimated cost before starting. Streaming is not switched after it starts because that could duplicate or corrupt partial output. Fallback is disabled by default.
+Non-streaming requests can use an explicit one-hop fallback map through `MODEL_FALLBACKS_JSON`, for example `{"gpt-5":"claude-sonnet-4"}`. Fallback is attempted only after retryable upstream failures (network errors, 429 or 5xx), never for ordinary 4xx validation errors. KuroAI verifies that the alternate model is active, chat/tool capable as requested and priced, and reserves the higher estimated cost before starting. Streaming has no automatic failover, because switching after a response begins could duplicate or corrupt partial output. Fallback is disabled by default.
 
 ## Coding-agent tool protocol
 
