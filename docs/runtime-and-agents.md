@@ -1,0 +1,109 @@
+# KuroAI runtime, coding agents and model evaluation
+
+## Architecture boundary
+
+KuroAI is the model gateway and billing/control plane. It stores provider credentials on the server, selects provider adapters, enforces quotas, records token usage and charges the project wallet. A coding-agent client remains responsible for repository access, file changes, terminal commands, tests, Git operations and the user approval flow.
+
+KuroAI does **not** execute arbitrary tool arguments or shell commands. Run those tools in a separate isolated workspace/container controlled by the coding-agent runtime. Use workspace-scoped filesystem access, a command allowlist, non-root users, CPU/memory/time limits, restricted network egress, no production secrets by default, and an auditable approval boundary for destructive operations.
+
+## Provider credentials and key pools
+
+Keep `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` in server-side environment secrets. Optional `*_API_KEYS` variables accept comma-separated keys belonging to accounts you control. KuroAI rotates between those keys for new provider adapter instances. Never send provider keys to browser/mobile clients or commit them to Git.
+
+Key rotation is not a way to evade provider terms, quotas or billing controls. Keys from separate accounts should only be pooled when the account owners and provider terms permit it. A 429 remains a provider quota response; KuroAI retries with bounded backoff and honours numeric `Retry-After` values.
+
+## Gateway protections
+
+The gateway now has:
+- Redis fixed-window request limits across global, user, project and API-key scopes.
+- Bounded provider retries for network failures, 429 and 5xx responses. Streaming is retried only before any stream data is emitted, preventing duplicate partial output.
+- Redis-backed provider circuit breakers. 429 responses do not count as provider-health failures.
+- Optional distributed provider concurrency slots with a bounded wait, to smooth bursts before a request is sent upstream.
+
+Enable these controls only after Redis is reachable:
+
+```dotenv
+RATE_LIMIT_ENABLED=true
+PROVIDER_CONCURRENCY_ENABLED=true
+PROVIDER_MAX_CONCURRENT_REQUESTS=20
+PROVIDER_QUEUE_WAIT_SECONDS=10
+CIRCUIT_BREAKER_ENABLED=true
+```
+
+The limits are configurable through the corresponding `RATE_LIMIT_*`, `PROVIDER_*` and `CIRCUIT_BREAKER_*` environment variables. The concurrency slots provide bounded admission/waiting, not a durable background job queue. Long-running asynchronous jobs still need a dedicated worker and durable job lifecycle before being exposed as an API feature.
+
+## Complexity-based routing
+
+Automatic routing is opt-in. Configure a model for each route, using real catalog slugs:
+
+```dotenv
+MODEL_ROUTING_ENABLED=true
+MODEL_ROUTING_JSON={"simple":"gpt-5-mini","balanced":"claude-sonnet-4","complex":"gpt-5"}
+```
+
+Then send `"model": "auto"` to `POST /api/v1/chat/completions`. The current deterministic heuristic routes tool calls, long contexts and long conversations to the complex route; short simple prompts to simple; and the remainder to balanced.
+
+Before routing, KuroAI verifies that the chosen model is active, has explicitly verified Chat support, has compatible streaming/tool capability when requested, and has configured non-zero pricing. The response's `model` field identifies the model actually selected. Automatic routing remains disabled by default; review route assignments against your own workload and current provider pricing before enabling it.
+
+No automatic cross-provider fallback is enabled by default. A fallback can change model quality, capabilities and price; it must be configured only after the alternate model has verified capabilities and pricing, and should never be attempted after a streaming response has begun.
+
+## Coding-agent tool protocol
+
+Chat completions accept OpenAI-compatible `tools` and `tool_choice` fields. The tool schema must be registered as verified on the model in the admin catalog. The current tool-call adapter is enabled for the OpenAI-compatible provider only. Anthropic and Gemini requests with tools are rejected until their adapters have full request/response/streaming normalization and tests.
+
+Typical loop:
+
+1. Create a budgeted task with `POST /api/v1/agent-tasks` using a project ID, maximum FCFA budget and maximum model iterations.
+2. Send chat requests with the returned `agent_task_id`, model, messages and tools.
+3. If the model returns `finish_reason: "tool_calls"`, execute only the named tool in your isolated agent runtime.
+4. Append the assistant tool-call message and a `role: "tool"` result message carrying the matching `tool_call_id`.
+5. Continue the conversation until the agent finishes or the task budget/iteration limit is reached.
+6. Mark the task `completed` or `cancelled` using `PATCH /api/v1/agent-tasks/{id}`.
+
+Task budgets reserve an estimated cost before a model call, settle against actual token usage afterwards, and count failed attempts toward the iteration limit. The project wallet remains the final billing authority. Usage records include task ID and tool-call count. Tool calls are model outputs; KuroAI does not execute them.
+
+## Cost and context discipline
+
+- Set a conservative `max_tokens` for each step.
+- Keep the model context focused on files, symbols and test output relevant to the current task.
+- Summarize older agent history rather than resending full terminal logs and repository snapshots.
+- Use a smaller model for classification, extraction and simple edits only when your benchmark shows acceptable quality.
+- Reserve frontier models for difficult planning, architecture and high-risk changes.
+- Use task budgets and iteration caps for agent loops; do not rely only on wallet balance.
+- Provider-native prompt caching can reduce upstream input cost when supported by a provider/model. It is not represented as a universal KuroAI cache yet; do not assume every provider or request is cacheable.
+
+## Benchmarking robustness
+
+Run the included benchmark harness against a JSONL dataset:
+
+```bash
+python scripts/evaluate_models.py \
+  --base-url https://your-kuroai-host \
+  --api-key "$KUROAI_API_KEY" \
+  --project-id "$KUROAI_PROJECT_ID" \
+  --dataset evals/sample.jsonl \
+  --models gpt-5-mini,gpt-5,auto \
+  --input-rate 1000 \
+  --output-rate 5000 \
+  --output benchmark-report.json
+```
+
+The rate flags are FCFA per million tokens and must match the rates you want to compare; they are not fetched or invented by the script. The report includes HTTP success, expected-answer checks, JSON validity, tool-call checks, p50/p95 latency, token totals and estimated FCFA cost.
+
+Build a representative private dataset for your workloads. Include:
+- Normal tasks and edge cases with ambiguous/long prompts.
+- JSON/schema adherence and tool-call argument validity.
+- Prompt-injection attempts and data-exfiltration attempts relevant to your agent tools.
+- Coding tasks with reproducible tests, expected diffs and regression checks.
+- Human-reviewed samples and A/B comparisons.
+
+Do not rank models from one aggregate score alone. Track first-pass task success, regression rate, tool-call correctness, latency, tokens and cost per successful task. A model judge can help triage results, but calibrate it against human reviews. Run destructive or security-sensitive tool tests only in disposable sandboxes.
+
+## Operational rollout
+
+1. Apply Alembic migrations through `0008_agent_tasks`.
+2. Configure provider keys and non-zero pricing for models you intend to expose.
+3. Mark model capabilities only after provider/model verification.
+4. Test rate limiting, provider retries, circuit opening and concurrency under controlled load.
+5. Enable Redis-backed controls in staging before production.
+6. Benchmark candidate model routes on your own workload and compare cost per successful task.
