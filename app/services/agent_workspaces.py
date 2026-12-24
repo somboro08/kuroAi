@@ -178,3 +178,38 @@ def stop_agent_workspace(db: Session, user, workspace_id: UUID) -> AgentWorkspac
     db.commit()
     db.refresh(workspace)
     return workspace
+
+
+
+def cleanup_expired_agent_workspaces(db: Session, *, batch_size: int = 25) -> int:
+    """Stop expired external workspaces; leave failures eligible for the next retry."""
+    now = datetime.now(timezone.utc)
+    expired = list(
+        db.scalars(
+            select(AgentWorkspace)
+            .where(
+                AgentWorkspace.expires_at <= now,
+                AgentWorkspace.status.in_(("provisioning", "ready")),
+            )
+            .order_by(AgentWorkspace.expires_at.asc())
+            .limit(batch_size)
+            .with_for_update()
+        ).all()
+    )
+    cleaned = 0
+    for workspace in expired:
+        if workspace.runtime_id:
+            try:
+                base_url, token = _runtime_config()
+                _runtime_request("DELETE", f"/v1/workspaces/{workspace.runtime_id}", base_url, token)
+            except HTTPException:
+                # Do not mark it expired until the runtime confirms deletion.
+                # The worker will retry on its next pass.
+                db.rollback()
+                continue
+        workspace.status = "expired"
+        workspace.stopped_at = now
+        workspace.error_message = None
+        db.commit()
+        cleaned += 1
+    return cleaned
