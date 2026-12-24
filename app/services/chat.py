@@ -30,6 +30,8 @@ logger = logging.getLogger(__name__)
 
 
 async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRequest, api_key_id=None, authenticated_project_id=None) -> AsyncIterator[str]:
+    if data.cache:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Exact response caching is only available for non-streaming completions")
     project_id = data.project_id or authenticated_project_id
     if project_id is None:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A project is required for usage tracking and wallet billing")
