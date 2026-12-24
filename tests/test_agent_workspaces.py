@@ -136,11 +136,7 @@ def test_failed_runtime_provisioning_is_recorded(monkeypatch):
     monkeypatch.setattr(
         workspace_service,
         "_runtime_request",
-        lambda method, path, base, token, payload=None: (
-            {"id": "runner-stuck", "status": "ready"}
-            if method == "POST"
-            else (_ for _ in ()).throw(HTTPException(status_code=502, detail="runner down"))
-        ),
+        lambda *args, **kwargs: (_ for _ in ()).throw(HTTPException(status_code=502, detail="runner down")),
     )
 
     with Session(engine) as db:
@@ -186,7 +182,11 @@ def test_expired_workspace_is_not_marked_expired_when_runtime_delete_fails(monke
     monkeypatch.setattr(
         workspace_service,
         "_runtime_request",
-        lambda *args, **kwargs: (_ for _ in ()).throw(HTTPException(status_code=502, detail="runner down")),
+        lambda method, path, base, token, payload=None: (
+            {"id": "runner-stuck", "status": "ready"}
+            if method == "POST"
+            else (_ for _ in ()).throw(HTTPException(status_code=502, detail="runner down"))
+        ),
     )
 
     with Session(engine) as db:
