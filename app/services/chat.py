@@ -52,7 +52,7 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
         provider = provider_registry.get_provider(model_slug)
         provider_name = provider.name
         if uses_tools and not provider.supports_tool_calling:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is currently supported only by the OpenAI-compatible adapter")
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The configured provider adapter does not support tool calling")
         await check_provider_circuit(provider_name)
     except ProviderConfigurationError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
@@ -230,7 +230,7 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
             provider = provider_registry.get_provider(model_slug)
             provider_name = provider.name
             if uses_tools and not provider.supports_tool_calling:
-                raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Configured fallback does not support the requested tool protocol")
+                raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Configured fallback provider does not support the requested tool protocol")
             await check_provider_circuit(provider_name)
             async with provider_concurrency_slot(provider_name):
                 result = await provider.chat(model=model_slug, messages=[message.model_dump(exclude_none=True) for message in data.messages], temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)
