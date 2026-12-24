@@ -15,7 +15,7 @@ def _retry_delay(attempt: int, retry_after: str | None = None) -> float:
         except ValueError:
             pass
     settings = get_settings()
-    return min(5.0, settings.provider_retry_base_seconds * (2 ** attempt))
+    return min(5.0, max(0.0, settings.provider_retry_base_seconds) * (2 ** attempt))
 
 
 def _retryable_status(status_code: int) -> bool:
