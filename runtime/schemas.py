@@ -15,7 +15,7 @@ class WorkspaceResources(BaseModel):
 class CreateWorkspaceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    workspace_id: UUID
+    workspace_id: UUID = Field(strict=False)
     template: Literal["python", "node", "go"]
     idle_timeout_seconds: int = Field(ge=300, le=14400)
     resources: WorkspaceResources
