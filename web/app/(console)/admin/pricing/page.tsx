@@ -26,11 +26,16 @@ export default function AdminPricingPage() {
   const [savedSlug, setSavedSlug] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState("all");
+  const visibleItems = useMemo(() => pricing.data?.items.filter(item => {
+    const term = search.trim().toLocaleLowerCase();
+    const matchesSearch = !term || `${item.display_name} ${item.model_slug} ${item.provider}`.toLocaleLowerCase().includes(term);
+    return matchesSearch && (providerFilter === "all" || item.provider === providerFilter);
+  }) ?? [], [pricing.data, search, providerFilter]);
 
   const mutation = useMutation({
-    mutationFn: (payload: { slug: string; draft: Draft }) => api.updateAdminPricing(payload.slug, {
+    mutationFn: (payload: { slug: string; billingMode: "chat" | "embedding"; draft: Draft }) => api.updateAdminPricing(payload.slug, {
       input_fcfa_per_million: payload.draft.input,
-      output_fcfa_per_million: payload.draft.output,
+      output_fcfa_per_million: payload.billingMode === "embedding" ? (payload.draft.output || "0") : payload.draft.output,
       active: payload.draft.active,
     }),
     onSuccess: async (_, variables) => {
@@ -58,11 +63,6 @@ export default function AdminPricingPage() {
   const configured = pricing.data.items.filter(item => item.pricing_configured).length;
   const activeCount = pricing.data.items.filter(item => item.model_active).length;
   const providers = Array.from(new Set(pricing.data.items.map(item => item.provider))).sort();
-  const visibleItems = useMemo(() => pricing.data?.items.filter(item => {
-    const term = search.trim().toLocaleLowerCase();
-    const matchesSearch = !term || `${item.display_name} ${item.model_slug} ${item.provider}`.toLocaleLowerCase().includes(term);
-    return matchesSearch && (providerFilter === "all" || item.provider === providerFilter);
-  }) ?? [], [pricing.data, search, providerFilter]);
 
   return <>
     <PageHeader eyebrow="Administration de la plateforme" title="Tarification" description="Définissez les coûts d’entrée et de sortie en FCFA par million de tokens. Ces valeurs sont utilisées directement par le moteur de facturation." />
@@ -104,7 +104,7 @@ export default function AdminPricingPage() {
               {mutation.isError && <p role="alert" className="mt-3 text-xs text-danger">{mutation.error.message || "Échec de l’enregistrement."}</p>}
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <p className="text-[11px] text-muted">La règle concerne {item.model_slug} chez {item.provider}.</p>
-                <button type="button" disabled={mutation.isPending || !draft.input.trim() || (item.billing_mode === "chat" && !draft.output.trim()) || Number(draft.input) < 0 || Number(draft.output) < 0 || !Number.isFinite(Number(draft.input)) || !Number.isFinite(Number(draft.output))} onClick={() => mutation.mutate({ slug: item.model_slug, draft })} className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3.5 text-xs font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">{mutation.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}Enregistrer les tarifs</button>
+                <button type="button" disabled={mutation.isPending || !draft.input.trim() || (item.billing_mode === "chat" && !draft.output.trim()) || Number(draft.input) < 0 || Number(draft.output) < 0 || !Number.isFinite(Number(draft.input)) || !Number.isFinite(Number(draft.output))} onClick={() => mutation.mutate({ slug: item.model_slug, billingMode: item.billing_mode, draft })} className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3.5 text-xs font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">{mutation.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}Enregistrer les tarifs</button>
               </div>
             </div>}
           </div>;
