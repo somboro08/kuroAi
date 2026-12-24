@@ -41,6 +41,9 @@ services:
       RUNTIME_IMAGE_GO: ${RUNTIME_IMAGE_GO:?Set a digest-pinned Go image}
     expose:
       - "8081"
+    user: "10001:10001"
+    group_add:
+      - ${DOCKER_GID:?Set DOCKER_GID to the host Docker socket group ID}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     read_only: true
