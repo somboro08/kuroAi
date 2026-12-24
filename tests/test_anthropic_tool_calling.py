@@ -41,6 +41,7 @@ def test_anthropic_normalizes_tool_use_response(monkeypatch):
         anthropic_base_url="https://api.anthropic.com/v1",
     ))
     monkeypatch.setattr(anthropic_module, "post_json", fake_post_json)
+    monkeypatch.setattr(anthropic_module, "get_provider_api_key", lambda provider: "test-key")
 
     async def run():
         provider = AnthropicProvider()
