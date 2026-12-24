@@ -15,6 +15,7 @@ from app.providers.registry import provider_registry
 from app.schemas.embeddings import EmbeddingsRequest
 from app.services.usage import record_usage
 from app.services.resilience import check_provider_circuit, record_provider_failure, record_provider_success
+from app.services.provider_concurrency import provider_concurrency_slot
 from app.services.wallet import (
     debit_wallet,
     estimate_embedding_cost,
@@ -65,7 +66,8 @@ async def create_embeddings(db: Session, principal: RequestPrincipal, data: Embe
     await check_provider_circuit(provider.name)
     started_at = perf_counter()
     try:
-        result = await provider.embeddings(data.model, data.input)
+        async with provider_concurrency_slot(provider.name):
+            result = await provider.embeddings(data.model, data.input)
     except NotImplementedError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Embeddings are not supported for this provider or model") from exc
     except ProviderConfigurationError as exc:
