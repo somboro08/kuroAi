@@ -45,10 +45,10 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
     catalog_model = db.get(AIModel, model_slug)
     if catalog_model is not None and not catalog_model.active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model is not active in the catalog")
-    if catalog_model is not None and catalog_model.supports_chat is False:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Chat completions are disabled for this model in the catalog")
-    if data.stream and catalog_model is not None and catalog_model.supports_streaming is False:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Streaming is disabled for this model in the catalog")
+    if catalog_model is not None and catalog_model.supports_chat is not True:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Chat support is not verified for this model in the catalog")
+    if data.stream and catalog_model is not None and catalog_model.supports_streaming is not True:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Streaming support is not verified for this model in the catalog")
     if uses_tools and (catalog_model is None or catalog_model.supports_tools is not True):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is not verified as supported for this model")
     try:
