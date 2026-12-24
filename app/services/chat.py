@@ -96,7 +96,10 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
                     if event_type == "text" and event.get("text"):
                         yield sse({**base, "choices": [{"index": 0, "delta": {"content": event["text"]}, "finish_reason": None}]})
                     elif event_type == "tool_call_delta":
-                        yield sse({**base, "choices": [{"index": 0, "delta": {"tool_calls": [event["tool_call"]]}, "finish_reason": None}]})
+                        tool_call = event["tool_call"]
+                        if tool_call.get("id") and isinstance(tool_call.get("index"), int):
+                            tool_call_indices.add(tool_call["index"])
+                        yield sse({**base, "choices": [{"index": 0, "delta": {"tool_calls": [tool_call]}, "finish_reason": None}]})
                     elif event_type == "usage":
                         input_tokens = int(event.get("input_tokens", input_tokens) or 0)
                         output_tokens = int(event.get("output_tokens", output_tokens) or 0)
@@ -122,13 +125,25 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
             yield sse({"error": {"message": "AI provider stream failed", "type": "provider_error"}})
         finally:
             try:
-                record_usage(db, api_key_id=api_key_id, project_id=project_id, model=data.model, provider=provider_name, input_tokens=input_tokens, output_tokens=output_tokens, latency_ms=int((perf_counter() - started_at) * 1000), status=request_status)
+                record_usage(
+                    db, api_key_id=api_key_id, project_id=project_id, model=data.model, provider=provider_name,
+                    input_tokens=input_tokens, output_tokens=output_tokens,
+                    latency_ms=int((perf_counter() - started_at) * 1000), status=request_status,
+                    agent_task_id=data.agent_task_id, tool_calls_count=len(tool_call_indices),
+                )
                 if request_status == "success" and organization is not None:
-                    amount = actual_chat_cost(db, data.model, provider_name, input_tokens, output_tokens)
-                    debit_wallet(db, organization.id, amount, f"usage_{uuid4().hex}", {"model": data.model, "provider": provider_name})
+                    actual_amount = actual_chat_cost(db, data.model, provider_name, input_tokens, output_tokens)
+                    if actual_amount > 0:
+                        debit_wallet(db, organization.id, actual_amount, f"usage_{uuid4().hex}", {"model": data.model, "provider": provider_name})
             except Exception:
                 db.rollback()
                 logger.exception("Failed to persist streamed usage or wallet debit")
+            if data.agent_task_id is not None and task_reserved_cost > 0:
+                try:
+                    settle_agent_task_iteration(db, data.agent_task_id, task_reserved_cost, actual_amount if request_status == "success" else Decimal("0"))
+                except Exception:
+                    db.rollback()
+                    logger.exception("Failed to settle agent task budget")
         if request_status != "cancelled":
             yield "data: [DONE]\n\n"
 
