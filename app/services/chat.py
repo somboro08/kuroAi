@@ -19,6 +19,7 @@ from app.schemas.chat import ChatCompletionRequest
 from app.services.usage import record_usage
 from app.services.resilience import check_provider_circuit, record_provider_failure, record_provider_success
 from app.services.agent_tasks import reserve_agent_task_iteration, settle_agent_task_iteration
+from app.services.model_routing import resolve_chat_model
 from app.services.wallet import actual_chat_cost, debit_wallet, estimate_chat_cost, get_or_create_wallet, resolve_organization
 
 logger = logging.getLogger(__name__)
@@ -32,7 +33,8 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="API key is scoped to another project")
     if project_id is not None and db.scalar(select(Project).join(Organization).where(Project.id == project_id, Organization.owner_id == user.id)) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
-    catalog_model = db.get(AIModel, data.model)
+    model_slug = resolve_chat_model(db, data.model, data.messages, data.tools, data.stream)
+    catalog_model = db.get(AIModel, model_slug)
     if catalog_model is not None and not catalog_model.active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model is not active in the catalog")
     if catalog_model is not None and catalog_model.supports_chat is False:
@@ -42,8 +44,8 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
     if data.tools and (catalog_model is None or catalog_model.supports_tools is not True):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is not verified as supported for this model")
     try:
-        provider_name = provider_name_for_model(data.model)
-        provider = provider_registry.get_provider(data.model)
+        provider_name = provider_name_for_model(model_slug)
+        provider = provider_registry.get_provider(model_slug)
         provider_name = provider.name
         if data.tools and provider_name != "openai":
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is currently supported only by the OpenAI-compatible adapter")
@@ -57,7 +59,7 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
     if project_id is not None:
         organization = resolve_organization(db, user, project_id)
         wallet = get_or_create_wallet(db, organization.id)
-        estimated_cost = estimate_chat_cost(db, data.model, provider_name, [(message.content or "") for message in data.messages], data.max_tokens)
+        estimated_cost = estimate_chat_cost(db, model_slug, provider_name, [(message.content or "") for message in data.messages], data.max_tokens)
         if wallet.balance_fcfa < estimated_cost:
             raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
 
@@ -73,7 +75,7 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
     tool_call_indices: set[int] = set()
     actual_amount = Decimal("0")
     request_status = "error"
-    base = {"id": completion_id, "object": "chat.completion.chunk", "created": created, "model": data.model}
+    base = {"id": completion_id, "object": "chat.completion.chunk", "created": created, "model": model_slug}
 
     def sse(payload: dict[str, Any]) -> str:
         return f"data: {json.dumps(payload, separators=(',', ':'))}\n\n"
@@ -82,7 +84,7 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
         nonlocal completion_id, input_tokens, output_tokens, request_status, actual_amount
         role_sent = False
         try:
-            async with aclosing(provider.stream_chat(model=data.model, messages=messages, temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)) as provider_events:
+            async with aclosing(provider.stream_chat(model=model_slug, messages=messages, temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)) as provider_events:
                 async for event in provider_events:
                     event_type = event.get("type")
                     if event_type == "start" and event.get("id"):
@@ -124,15 +126,15 @@ async def stream_chat_completion(db: Session, user: User, data: ChatCompletionRe
         finally:
             try:
                 record_usage(
-                    db, api_key_id=api_key_id, project_id=project_id, model=data.model, provider=provider_name,
+                    db, api_key_id=api_key_id, project_id=project_id, model=model_slug, provider=provider_name,
                     input_tokens=input_tokens, output_tokens=output_tokens,
                     latency_ms=int((perf_counter() - started_at) * 1000), status=request_status,
                     agent_task_id=data.agent_task_id, tool_calls_count=len(tool_call_indices),
                 )
                 if request_status == "success" and organization is not None:
-                    actual_amount = actual_chat_cost(db, data.model, provider_name, input_tokens, output_tokens)
+                    actual_amount = actual_chat_cost(db, model_slug, provider_name, input_tokens, output_tokens)
                     if actual_amount > 0:
-                        debit_wallet(db, organization.id, actual_amount, f"usage_{uuid4().hex}", {"model": data.model, "provider": provider_name})
+                        debit_wallet(db, organization.id, actual_amount, f"usage_{uuid4().hex}", {"model": model_slug, "provider": provider_name})
             except Exception:
                 db.rollback()
                 logger.exception("Failed to persist streamed usage or wallet debit")
@@ -155,7 +157,8 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="API key is scoped to another project")
     if project_id is not None and db.scalar(select(Project).join(Organization).where(Project.id == project_id, Organization.owner_id == user.id)) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
-    catalog_model = db.get(AIModel, data.model)
+    model_slug = resolve_chat_model(db, data.model, data.messages, data.tools, data.stream)
+    catalog_model = db.get(AIModel, model_slug)
     if catalog_model is not None and not catalog_model.active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model is not active in the catalog")
     if catalog_model is not None and catalog_model.supports_chat is False:
@@ -165,13 +168,13 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
     if data.stream and catalog_model is not None and catalog_model.supports_streaming is False:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Streaming is disabled for this model in the catalog")
     try:
-        provider_name = provider_name_for_model(data.model)
+        provider_name = provider_name_for_model(model_slug)
     except ProviderError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     if project_id is not None:
         organization = resolve_organization(db, user, project_id)
         wallet = get_or_create_wallet(db, organization.id)
-        estimated_cost = estimate_chat_cost(db, data.model, provider_name, [message.content for message in data.messages], data.max_tokens)
+        estimated_cost = estimate_chat_cost(db, model_slug, provider_name, [message.content for message in data.messages], data.max_tokens)
         if wallet.balance_fcfa < estimated_cost:
             raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient wallet balance")
     task_reserved_cost = Decimal("0")
@@ -183,12 +186,12 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
     tool_calls_count = 0
     request_status = "error"
     try:
-        provider = provider_registry.get_provider(data.model)
+        provider = provider_registry.get_provider(model_slug)
         provider_name = provider.name
         if data.tools and provider_name != "openai":
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tool calling is currently supported only by the OpenAI-compatible adapter")
         await check_provider_circuit(provider_name)
-        result = await provider.chat(model=data.model, messages=[message.model_dump(exclude_none=True) for message in data.messages], temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)
+        result = await provider.chat(model=model_slug, messages=[message.model_dump(exclude_none=True) for message in data.messages], temperature=data.temperature, max_tokens=data.max_tokens, tools=data.tools, tool_choice=data.tool_choice)
         request_status = "success"
         tool_calls_count = len(((result.get("choices") or [{}])[0].get("message") or {}).get("tool_calls") or [])
         await record_provider_success(provider_name)
@@ -203,15 +206,15 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
         usage = result.get("usage", {})
         try:
             record_usage(
-                db, api_key_id=api_key_id, project_id=project_id, model=data.model, provider=provider_name,
+                db, api_key_id=api_key_id, project_id=project_id, model=model_slug, provider=provider_name,
                 input_tokens=int(usage.get("prompt_tokens", 0)), output_tokens=int(usage.get("completion_tokens", 0)),
                 latency_ms=int((perf_counter() - started_at) * 1000), status=request_status,
                 agent_task_id=data.agent_task_id, tool_calls_count=tool_calls_count,
             )
             if request_status == "success" and project_id is not None:
-                actual_amount = actual_chat_cost(db, data.model, provider_name, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0)))
+                actual_amount = actual_chat_cost(db, model_slug, provider_name, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0)))
                 if actual_amount > 0:
-                    debit_wallet(db, organization.id, actual_amount, f"usage_{uuid4().hex}", {"model": data.model, "provider": provider_name})
+                    debit_wallet(db, organization.id, actual_amount, f"usage_{uuid4().hex}", {"model": model_slug, "provider": provider_name})
         except Exception:
             db.rollback()
         if data.agent_task_id is not None and task_reserved_cost > 0:
@@ -222,6 +225,6 @@ async def create_chat_completion(db: Session, user: User, data: ChatCompletionRe
                 logger.exception("Failed to settle agent task budget")
     result.setdefault("id", f"chatcmpl-kuro-{int(time() * 1000)}")
     result["created"] = int(time())
-    result["model"] = data.model
+    result["model"] = model_slug
     result.setdefault("usage", {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0})
     return result
