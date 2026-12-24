@@ -27,7 +27,7 @@ export default function AdminModelsPage() {
   const [editDraft, setEditDraft] = useState<EditDraft>({ display_name: "", context_window: "", ...emptyCapabilities });
 
   const create = useMutation({
-    mutationFn: () => api.createAdminModel({ ...createDraft, context_window: Number(createDraft.context_window), active: true }),
+    mutationFn: () => api.createAdminModel({ ...createDraft, context_window: Number(createDraft.context_window), active: false }),
     onSuccess: async () => { setCreateDraft(emptyCreate); setShowCreate(false); await client.invalidateQueries({ queryKey: ["admin-models"] }); await client.invalidateQueries({ queryKey: ["models"] }); },
   });
   const update = useMutation({
@@ -74,7 +74,7 @@ export default function AdminModelsPage() {
       </div>
       {create.isError && <p role="alert" className="mt-3 text-xs text-danger">{create.error.message}</p>}
       <div className="mt-4 flex justify-end gap-2"><button type="button" onClick={() => setShowCreate(false)} className="h-9 rounded-md border border-line px-3 text-xs text-ink">Annuler</button><button type="button" disabled={create.isPending || createDraft.slug.length < 3 || createDraft.display_name.trim().length < 2 || !Number.isInteger(Number(createDraft.context_window)) || Number(createDraft.context_window) <= 0} onClick={() => create.mutate()} className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3 text-xs font-medium text-white disabled:opacity-50">{create.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}Créer le modèle</button></div>
-      <p className="mt-3 text-[11px] leading-5 text-muted">Seuls les identifiants reconnus par les adaptateurs actuellement intégrés sont acceptés. La création ne configure pas automatiquement les tarifs : ils restent à définir dans Administration → Tarification.</p>
+      <p className="mt-3 text-[11px] leading-5 text-muted">Seuls les identifiants reconnus par les adaptateurs actuellement intégrés sont acceptés. Un nouveau modèle est créé désactivé. Vérifiez au minimum sa capacité Chat avant de l’activer, puis configurez ses tarifs dans Administration → Tarification.</p>
     </Card>}
     <Card className="overflow-hidden">
       {filtered.length === 0 ? <EmptyState title="Aucun modèle correspondant" detail="Modifiez la recherche ou le fournisseur sélectionné." /> : <div className="divide-y divide-line">
