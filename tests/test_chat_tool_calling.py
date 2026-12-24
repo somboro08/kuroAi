@@ -59,6 +59,7 @@ def test_openai_stream_normalizes_tool_call_deltas(monkeypatch):
         openai_base_url="https://api.openai.com/v1",
     ))
     monkeypatch.setattr(openai_module, "post_sse", fake_post_sse)
+    monkeypatch.setattr(openai_module, "get_provider_api_key", lambda provider: "test-key")
 
     async def run():
         provider = OpenAIProvider()
