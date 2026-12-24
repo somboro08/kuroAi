@@ -72,7 +72,7 @@ export function StatusBadge({ children, tone = "neutral" }: { children: React.Re
 export function formatFcfa(value: string | number) {
   const amount = Number(value);
   if (!Number.isFinite(amount)) return "— FCFA";
-  return `${amount.toLocaleString("fr-FR", { maximumFractionDigits: 0 })} FCFA`;
+  return `${amount.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} FCFA`;
 }
 
 export function formatDate(value: string) {
