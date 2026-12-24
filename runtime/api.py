@@ -1,10 +1,8 @@
 """Private HTTP control plane for gVisor-backed KuroAI workspaces."""
-import asyncio
 import hmac
 import logging
 import os
 import re
-from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
