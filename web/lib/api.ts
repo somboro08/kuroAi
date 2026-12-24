@@ -25,7 +25,7 @@ export const api = {
   transactions: (page = 1, organizationId?: string, transactionType?: string, transactionStatus?: string) => request<TransactionPage>(`/wallet/transactions?page=${page}&page_size=50${organizationId ? `&organization_id=${encodeURIComponent(organizationId)}` : ""}${transactionType ? `&transaction_type=${encodeURIComponent(transactionType)}` : ""}${transactionStatus ? `&transaction_status=${encodeURIComponent(transactionStatus)}` : ""}`),
   models: async () => {
     const response = await request<{ object: "list"; data: ModelListItem[] }>("/models");
-    return response.data.map((model): AIModel => ({ slug: model.id, display_name: model.display_name, provider: model.owned_by, context_window: model.context_window, input_price: model.input_price, output_price: model.output_price, active: true }));
+    return response.data.map((model): AIModel => ({ slug: model.id, display_name: model.display_name, provider: model.owned_by, context_window: model.context_window, input_price: model.input_price, output_price: model.output_price, active: true, pricing_configured: model.pricing_configured }));
   },
   projects: () => request<Project[]>("/projects"),
   createProject: (organization_id: string, name: string, description?: string) => request<Project>("/projects", { method: "POST", body: JSON.stringify({ organization_id, name, description }) }),
