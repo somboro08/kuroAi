@@ -23,7 +23,7 @@ async def chat_completions(data: ChatCompletionRequest, principal: CurrentPrinci
 
 @router.post("/jobs", response_model=ChatJobResponse, status_code=202, summary="Queue an asynchronous chat completion")
 async def create_chat_job(data: ChatCompletionRequest, principal: CurrentPrincipal, db: DbSession) -> ChatJobResponse:
-    await enforce_request_limits(principal, data.project_id)
+    await enforce_request_limits(principal, data.project_id, db)
     return await enqueue_chat_job(db, principal, data)
 
 
