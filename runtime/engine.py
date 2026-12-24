@@ -16,6 +16,10 @@ class RuntimeConflict(Exception):
     pass
 
 
+class RuntimeNotFound(Exception):
+    pass
+
+
 class RuntimeExecutionError(Exception):
     pass
 
@@ -112,6 +116,18 @@ class DockerRuntime:
             raise
         return container_id
 
+    def _assert_managed_workspace(self, container_id: str) -> None:
+        if not CONTAINER_ID_RE.fullmatch(container_id):
+            raise RuntimeNotFound("Workspace not found")
+        label = self._run(
+            "inspect",
+            "--format",
+            '{{ index .Config.Labels "kuroai.managed" }}',
+            container_id,
+        )
+        if label != "true":
+            raise RuntimeNotFound("Workspace not found")
+
     def exec_command(
         self,
         container_id: str,
@@ -122,8 +138,7 @@ class DockerRuntime:
         timeout_seconds: int = 30,
         max_output_bytes: int = MAX_COMMAND_OUTPUT_BYTES,
     ) -> dict:
-        if not CONTAINER_ID_RE.fullmatch(container_id):
-            raise ValueError("Invalid runtime workspace id")
+        self._assert_managed_workspace(container_id)
         if not argv or len(argv) > 128 or any(not isinstance(arg, str) or len(arg) > 4096 or "\x00" in arg for arg in argv):
             raise ValueError("Invalid command arguments")
         if (cwd != "/workspace" and not cwd.startswith("/workspace/")) or "\x00" in cwd or any(part == ".." for part in cwd.split("/")):
@@ -302,8 +317,7 @@ class DockerRuntime:
         return {"path": safe_path, "content_base64": base64.b64encode(raw).decode("ascii"), "size_bytes": len(raw)}
 
     def delete(self, container_id: str) -> None:
-        if not CONTAINER_ID_RE.fullmatch(container_id):
-            raise ValueError("Invalid runtime workspace id")
+        self._assert_managed_workspace(container_id)
         try:
             self._run("rm", "-f", container_id)
         except RuntimeUnavailable as exc:
