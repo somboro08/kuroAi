@@ -12,3 +12,16 @@ export type ModelListItem = { id: string; display_name: string; owned_by: string
 export type Project = { id: string; organization_id: string; name: string; description: string | null; created_at: string };
 export type Organization = { id: string; name: string; owner_id: string; created_at: string };
 export type User = { id: string; fullname: string; email: string; is_active: boolean; created_at: string };
+
+export type AdminAccess = { is_admin: boolean };
+export type AdminPricingItem = {
+  model_slug: string;
+  display_name: string;
+  provider: string;
+  model_active: boolean;
+  input_fcfa_per_million: string | number | null;
+  output_fcfa_per_million: string | number | null;
+  rule_active: boolean;
+  pricing_configured: boolean;
+};
+export type AdminPricingList = { items: AdminPricingItem[] };
