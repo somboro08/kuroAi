@@ -26,3 +26,6 @@ export type AdminPricingItem = {
   pricing_configured: boolean;
 };
 export type AdminPricingList = { items: AdminPricingItem[] };
+
+export type AdminModelItem = { slug: string; display_name: string; provider: "openai" | "anthropic" | "gemini"; context_window: number; active: boolean };
+export type AdminModelList = { items: AdminModelItem[] };
