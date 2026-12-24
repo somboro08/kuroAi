@@ -1,0 +1,118 @@
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.api.v1.routes.admin import list_pricing, update_pricing
+from app.core import config
+from app.models.ai_model import AIModel
+from app.models.auth import User
+from app.models.base import Base
+from app.schemas.admin import PricingRuleUpdate
+
+
+def database():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    return engine
+
+
+def user(email: str) -> User:
+    return User(fullname="Platform operator", email=email, password_hash="unused")
+
+
+def test_admin_allowlist_is_case_insensitive_and_closed_when_empty(monkeypatch):
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(admin_emails="ADMIN@example.test, ops@example.test"))
+    from app.api.dependencies import is_platform_admin
+
+    assert is_platform_admin(user("admin@example.test"))
+    assert is_platform_admin(user("OPS@example.test"))
+    assert not is_platform_admin(user("ordinary@example.test"))
+
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(admin_emails=""))
+    assert not is_platform_admin(user("admin@example.test"))
+
+
+def test_non_admin_cannot_read_or_change_pricing(monkeypatch):
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(admin_emails="admin@example.test"))
+    engine = database()
+    with Session(engine) as db:
+        model = AIModel(
+            slug="gpt-5",
+            display_name="GPT 5",
+            provider="openai",
+            context_window=100000,
+            input_price=Decimal("0"),
+            output_price=Decimal("0"),
+            active=True,
+        )
+        db.add(model)
+        db.commit()
+
+        with pytest.raises(HTTPException) as read_error:
+            list_pricing(user("customer@example.test"), db)
+        assert read_error.value.status_code == 403
+
+        with pytest.raises(HTTPException) as write_error:
+            update_pricing(
+                "gpt-5",
+                PricingRuleUpdate(input_fcfa_per_million=Decimal("100"), output_fcfa_per_million=Decimal("200")),
+                user("customer@example.test"),
+                db,
+            )
+        assert write_error.value.status_code == 403
+
+
+def test_admin_can_create_and_update_model_pricing(monkeypatch):
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(admin_emails="admin@example.test"))
+    engine = database()
+    with Session(engine) as db:
+        db.add(AIModel(
+            slug="gpt-5",
+            display_name="GPT 5",
+            provider="openai",
+            context_window=100000,
+            input_price=Decimal("0"),
+            output_price=Decimal("0"),
+            active=True,
+        ))
+        db.commit()
+
+        first = update_pricing(
+            "gpt-5",
+            PricingRuleUpdate(input_fcfa_per_million=Decimal("125.5"), output_fcfa_per_million=Decimal("350"), active=True),
+            user("admin@example.test"),
+            db,
+        )
+        assert first.pricing_configured is True
+        assert first.provider == "openai"
+        assert first.input_fcfa_per_million == Decimal("125.500000")
+
+        listing = list_pricing(user("admin@example.test"), db)
+        assert len(listing.items) == 1
+        assert listing.items[0].pricing_configured is True
+
+        second = update_pricing(
+            "gpt-5",
+            PricingRuleUpdate(input_fcfa_per_million=Decimal("0"), output_fcfa_per_million=Decimal("0"), active=True),
+            user("admin@example.test"),
+            db,
+        )
+        assert second.pricing_configured is False
+
+
+def test_admin_cannot_create_pricing_for_unknown_model(monkeypatch):
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(admin_emails="admin@example.test"))
+    engine = database()
+    with Session(engine) as db:
+        with pytest.raises(HTTPException) as error:
+            update_pricing(
+                "unknown-model",
+                PricingRuleUpdate(input_fcfa_per_million=Decimal("10"), output_fcfa_per_million=Decimal("20")),
+                user("admin@example.test"),
+                db,
+            )
+        assert error.value.status_code == 404
