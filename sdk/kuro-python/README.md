@@ -47,7 +47,7 @@ for chunk in stream:
 
 ## Embeddings and models
 
-The client currently exposes `embeddings.create(...)` and `models.list()`. Embeddings billing and usage attribution must be completed and enabled on the server before using embeddings in a billable production workflow.
+The client currently exposes `embeddings.create(...)` and `models.list()`. Embeddings requests are project-scoped and billed from the active input-token pricing rule in FCFA per million tokens. The server checks the wallet, records usage and debits the wallet. Providers that do not support embeddings reject the request.
 
 ```python
 models = client.models.list()
