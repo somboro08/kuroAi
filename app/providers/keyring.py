@@ -4,12 +4,14 @@ Pools are explicit credentials owned by the platform operator. They are not a
 mechanism for bypassing provider quotas or terms.
 """
 from collections.abc import AsyncIterator, Awaitable, Callable
+import hashlib
 from itertools import count
 from threading import Lock
 from typing import TypeVar
 
 from app.core.config import get_settings
 from app.providers.errors import ProviderConfigurationError, ProviderRequestError
+from app.services.provider_concurrency import provider_concurrency_slot
 
 T = TypeVar("T")
 _counters = {"openai": count(), "anthropic": count(), "gemini": count()}
@@ -49,7 +51,9 @@ async def call_with_provider_keys(
     last_error: ProviderRequestError | None = None
     for index, key in enumerate(keys):
         try:
-            return await operation(key)
+            key_fingerprint = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+            async with provider_concurrency_slot(f"{provider}:key:{key_fingerprint}"):
+                return await operation(key)
         except ProviderRequestError as exc:
             if exc.status_code not in _FAILOVER_STATUSES or index == len(keys) - 1:
                 raise
@@ -68,9 +72,11 @@ async def stream_with_provider_keys(
     for index, key in enumerate(keys):
         emitted = False
         try:
-            async for item in operation(key):
-                emitted = True
-                yield item
+            key_fingerprint = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+            async with provider_concurrency_slot(f"{provider}:key:{key_fingerprint}"):
+                async for item in operation(key):
+                    emitted = True
+                    yield item
             return
         except ProviderRequestError as exc:
             if emitted or exc.status_code not in _FAILOVER_STATUSES or index == len(keys) - 1:
