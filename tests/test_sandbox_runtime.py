@@ -227,6 +227,8 @@ def test_runtime_exec_rejects_path_traversal_and_extra_fields():
     traversal = client.post(url, json={"argv": ["pwd"], "cwd": "/workspace/../etc"}, headers=headers)
     extra = client.post(url, json={"argv": ["pwd"], "command": "id"}, headers=headers)
     assert traversal.status_code == 422
+    prefix_escape = client.post(url, json={"argv": ["pwd"], "cwd": "/workspace-escape"}, headers=headers)
+    assert prefix_escape.status_code == 422
     assert extra.status_code == 422
 
 
@@ -267,6 +269,7 @@ def test_docker_exec_uses_argv_without_host_shell_and_caps_output(monkeypatch):
     assert result["exit_code"] == 0
     assert result["stdout"].strip() == "ok"
     assert observed[0][:4] == ["docker", "exec", "-i", "--workdir"]
+    assert "timeout" in observed[0] and "-k" in observed[0]
     assert observed[0][-3:] == ["python", "-c", "print('not run on host')"]
 
 
