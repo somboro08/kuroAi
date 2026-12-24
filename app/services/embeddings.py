@@ -76,8 +76,8 @@ async def create_embeddings(db: Session, principal: RequestPrincipal, data: Embe
         release_wallet_reservation(db, reservation_reference, {"reason": "provider_configuration_error"})
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except ProviderRequestError as exc:
-        await record_provider_failure(provider.name, exc)
         release_wallet_reservation(db, reservation_reference, {"reason": "provider_request_error"})
+        await record_provider_failure(provider.name, exc)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="AI provider request failed") from exc
     except ProviderError as exc:
         release_wallet_reservation(db, reservation_reference, {"reason": "provider_error"})
@@ -86,7 +86,10 @@ async def create_embeddings(db: Session, principal: RequestPrincipal, data: Embe
         release_wallet_reservation(db, reservation_reference, {"reason": "unexpected_provider_error"})
         raise
 
-    await record_provider_success(provider.name)
+    try:
+        await record_provider_success(provider.name)
+    except Exception:
+        pass
     usage = result.get("usage") or {}
     input_tokens = int(usage.get("prompt_tokens") or usage.get("total_tokens") or estimated_tokens)
     actual_cost = estimate_embedding_cost(db, data.model, provider.name, max(1, input_tokens))
