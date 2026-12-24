@@ -190,12 +190,13 @@ def test_admin_can_create_list_update_and_deactivate_supported_model(monkeypatch
                 display_name="GPT 4.1 Mini",
                 provider="openai",
                 context_window=100000,
-                active=True,
+                active=False,
             ),
             admin,
             db,
         )
-        assert created.active is True
+        assert created.active is False
+        assert created.supports_chat is None
         assert created.context_window == 100000
 
         listed = list_admin_models(admin, db)
@@ -204,13 +205,17 @@ def test_admin_can_create_list_update_and_deactivate_supported_model(monkeypatch
 
         updated = update_admin_model(
             "gpt-4.1-mini",
-            AdminModelUpdate(display_name="GPT 4.1 Mini Updated", context_window=128000, active=False),
+            AdminModelUpdate(display_name="GPT 4.1 Mini Updated", context_window=128000, supports_chat=True, active=True),
             admin,
             db,
         )
         assert updated.display_name == "GPT 4.1 Mini Updated"
         assert updated.context_window == 128000
-        assert updated.active is False
+        assert updated.supports_chat is True
+        assert updated.active is True
+
+        disabled = update_admin_model("gpt-4.1-mini", AdminModelUpdate(active=False), admin, db)
+        assert disabled.active is False
 
 
 def test_admin_model_catalog_rejects_provider_mismatch(monkeypatch):
@@ -242,3 +247,39 @@ def test_non_admin_cannot_manage_model_catalog(monkeypatch):
         with pytest.raises(HTTPException) as error:
             list_admin_models(user("customer@example.test"), db)
         assert error.value.status_code == 403
+
+def test_admin_cannot_activate_model_without_verified_chat_support(monkeypatch):
+    from app.api.v1.routes.admin import create_admin_model, update_admin_model
+    from app.schemas.admin import AdminModelCreate, AdminModelUpdate
+
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(admin_emails="admin@example.test"))
+    engine = database()
+    with Session(engine) as db:
+        admin = user("admin@example.test")
+        with pytest.raises(HTTPException) as create_error:
+            create_admin_model(
+                AdminModelCreate(
+                    slug="gpt-4.1-mini",
+                    display_name="GPT 4.1 Mini",
+                    provider="openai",
+                    context_window=100000,
+                    active=True,
+                ),
+                admin,
+                db,
+            )
+        assert create_error.value.status_code == 422
+
+        db.add(AIModel(
+            slug="gpt-4.1-mini",
+            display_name="GPT 4.1 Mini",
+            provider="openai",
+            context_window=100000,
+            input_price=Decimal("0"),
+            output_price=Decimal("0"),
+            active=False,
+        ))
+        db.commit()
+        with pytest.raises(HTTPException) as update_error:
+            update_admin_model("gpt-4.1-mini", AdminModelUpdate(active=True), admin, db)
+        assert update_error.value.status_code == 422
