@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import RequestPrincipal
 from app.models.auth import Organization, Project
+from app.models.ai_model import AIModel
 from app.providers.errors import ProviderConfigurationError, ProviderError, ProviderRequestError
 from app.providers.registry import provider_registry
 from app.schemas.embeddings import EmbeddingsRequest
@@ -39,6 +40,10 @@ async def create_embeddings(db: Session, principal: RequestPrincipal, data: Embe
         )
     ) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+
+    catalog_model = db.get(AIModel, data.model)
+    if catalog_model is not None and catalog_model.supports_embeddings is False:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Embeddings are disabled for this model in the catalog")
 
     try:
         provider = provider_registry.get_provider(data.model)
