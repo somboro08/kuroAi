@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     sandbox_default_cpu: str = "1"
     sandbox_default_memory_mb: int = 1024
     sandbox_default_disk_mb: int = 2048
+    sandbox_max_workspaces_per_user: int = 3
+    sandbox_max_workspaces_per_project: int = 10
+    sandbox_max_provisioning_per_user: int = 1
+    sandbox_max_provisioning_per_project: int = 3
 
 @lru_cache
 def get_settings() -> Settings:

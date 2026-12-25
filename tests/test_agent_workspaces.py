@@ -114,6 +114,38 @@ def test_workspace_isolation_checks_owner_and_stops_runtime(monkeypatch):
         assert calls[-1] == ("POST", "/v1/workspaces/runner-456/stop")
 
 
+def test_workspace_admission_caps_active_workspaces_per_user(monkeypatch):
+    from app.core.config import Settings
+    engine = make_db()
+    monkeypatch.setattr(workspace_service, "get_settings", lambda: Settings(sandbox_max_workspaces_per_user=1))
+    monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
+    monkeypatch.setattr(workspace_service, "_runtime_request", lambda *args, **kwargs: {"id": f"runner-{uuid4()}", "status": "ready"})
+    with Session(engine) as db:
+        user, task = setup_task(db)
+        workspace_service.create_agent_workspace(db, user, task.id, AgentWorkspaceCreate())
+        second = create_agent_task(db, user, AgentTaskCreate(project_id=task.project_id, max_budget_fcfa=Decimal("100"), max_iterations=5))
+        with pytest.raises(HTTPException) as error:
+            workspace_service.create_agent_workspace(db, user, second.id, AgentWorkspaceCreate())
+        assert error.value.status_code == 429
+        assert error.value.detail == "User workspace limit reached"
+
+
+def test_workspace_admission_caps_simultaneous_provisioning_per_user(monkeypatch):
+    from app.core.config import Settings
+    engine = make_db()
+    monkeypatch.setattr(workspace_service, "get_settings", lambda: Settings(sandbox_max_provisioning_per_user=1))
+    monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
+    monkeypatch.setattr(workspace_service, "_runtime_request", lambda *args, **kwargs: {"id": f"runner-{uuid4()}", "status": "provisioning"})
+    with Session(engine) as db:
+        user, task = setup_task(db)
+        workspace_service.create_agent_workspace(db, user, task.id, AgentWorkspaceCreate())
+        second = create_agent_task(db, user, AgentTaskCreate(project_id=task.project_id, max_budget_fcfa=Decimal("100"), max_iterations=5))
+        with pytest.raises(HTTPException) as error:
+            workspace_service.create_agent_workspace(db, user, second.id, AgentWorkspaceCreate())
+        assert error.value.status_code == 429
+        assert error.value.detail == "User workspace provisioning limit reached"
+
+
 def test_only_one_live_workspace_is_allowed_per_task(monkeypatch):
     engine = make_db()
     monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))

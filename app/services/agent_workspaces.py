@@ -5,11 +5,12 @@ from uuid import UUID
 
 import httpx
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models.agent_task import AgentTask
+from app.models.auth import Project, User
 from app.models.agent_workspace import AgentWorkspace
 from app.schemas.agent_workspaces import (
     AgentWorkspaceCreate,
@@ -66,6 +67,34 @@ def create_agent_workspace(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
     base_url, token = _runtime_config()
 
+    settings = get_settings()
+    # Lock owner then project in a stable order to serialize admission on PostgreSQL.
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update())
+    db.scalar(select(Project.id).where(Project.id == task.project_id).with_for_update())
+
+    active_statuses = ("provisioning", "ready", "stopped")
+    user_active = db.scalar(select(func.count()).select_from(AgentWorkspace).where(
+        AgentWorkspace.created_by == user.id, AgentWorkspace.status.in_(active_statuses)
+    )) or 0
+    project_active = db.scalar(select(func.count()).select_from(AgentWorkspace).where(
+        AgentWorkspace.project_id == task.project_id, AgentWorkspace.status.in_(active_statuses)
+    )) or 0
+    user_provisioning = db.scalar(select(func.count()).select_from(AgentWorkspace).where(
+        AgentWorkspace.created_by == user.id, AgentWorkspace.status == "provisioning"
+    )) or 0
+    project_provisioning = db.scalar(select(func.count()).select_from(AgentWorkspace).where(
+        AgentWorkspace.project_id == task.project_id, AgentWorkspace.status == "provisioning"
+    )) or 0
+
+    if user_active >= settings.sandbox_max_workspaces_per_user:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="User workspace limit reached")
+    if project_active >= settings.sandbox_max_workspaces_per_project:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Project workspace limit reached")
+    if user_provisioning >= settings.sandbox_max_provisioning_per_user:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="User workspace provisioning limit reached")
+    if project_provisioning >= settings.sandbox_max_provisioning_per_project:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Project workspace provisioning limit reached")
+
     locked_task = db.scalar(select(AgentTask).where(AgentTask.id == task.id).with_for_update())
     if locked_task is None or locked_task.status != "active":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
@@ -79,7 +108,6 @@ def create_agent_workspace(
     if active is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This agent task already has an active workspace")
 
-    settings = get_settings()
     workspace = AgentWorkspace(
         task_id=task.id,
         project_id=task.project_id,

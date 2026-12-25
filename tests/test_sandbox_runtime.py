@@ -165,55 +165,87 @@ def test_docker_runtime_requires_runsc_and_digest_pinned_images(monkeypatch):
 
 
 def test_docker_runtime_always_requests_gvisor_without_shell_interpolation(monkeypatch):
+    import json
     import subprocess
     from types import SimpleNamespace
-
     from runtime.engine import DockerRuntime
     from runtime.schemas import WorkspaceResources
-
     calls = []
     workspace_id = uuid4()
-
+    volume_name = f"kuroai-ws-data-{workspace_id.hex}"
+    volume = {"Driver": "quota-driver", "Options": {"size": "512M"}, "Labels": {"kuroai.managed": "true", "kuroai.workspace_id": str(workspace_id)}}
     def fake_run(args, **kwargs):
         calls.append((args, kwargs))
         if args[1:3] == ["info", "--format"]:
-            return SimpleNamespace(returncode=0, stdout='{"runsc":{"path":"runsc"}}', stderr="")
-        if args[1:3] == ["volume", "inspect"]:
-            value = "true" if "kuroai.managed" in args[4] else str(workspace_id)
-            return SimpleNamespace(returncode=0, stdout=value, stderr="")
+            return SimpleNamespace(returncode=0, stdout=json.dumps({"Runtimes": {"runsc": {"path": "runsc"}}, "Plugins": {"Volume": ["quota-driver"]}}), stderr="")
+        if args[1:3] in (["volume", "inspect"], ["volume", "create"]):
+            return SimpleNamespace(returncode=0, stdout=json.dumps(volume) if args[2] == "inspect" else volume_name, stderr="")
         if args[1] == "create":
             return SimpleNamespace(returncode=0, stdout="c" * 64, stderr="")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
-
     monkeypatch.setattr(subprocess, "run", fake_run)
-    runtime = DockerRuntime({
-        "python": "registry.example/python@sha256:" + "a" * 64,
-        "node": "registry.example/node@sha256:" + "b" * 64,
-        "go": "registry.example/go@sha256:" + "c" * 64,
-    })
-    container_id = runtime.create(
-        workspace_id,
-        "python",
-        900,
-        WorkspaceResources(cpu=1, memory_mb=512, disk_mb=512),
-    )
-
-    create_args = next(args for args, _ in calls if len(args) > 1 and args[1] == "create")
+    runtime = DockerRuntime({"python": "registry.example/python@sha256:" + "a" * 64, "node": "registry.example/node@sha256:" + "b" * 64, "go": "registry.example/go@sha256:" + "c" * 64}, volume_driver="quota-driver", volume_quota_enforced=True)
+    container_id = runtime.create(workspace_id, "python", 900, WorkspaceResources(cpu=1, memory_mb=512, disk_mb=512))
+    create_args = next(args for args, _ in calls if len(args) > 1 and args[1] == "create" and args[0] == "docker")
+    volume_args = next(args for args, _ in calls if len(args) > 2 and args[1:3] == ["volume", "create"])
+    assert volume_args[volume_args.index("--driver") + 1] == "quota-driver"
+    assert volume_args[volume_args.index("--opt") + 1] == "size=512M"
     assert container_id == "c" * 64
     assert "--runtime=runsc" in create_args
     assert "--network" in create_args and create_args[create_args.index("--network") + 1] == "none"
     assert "--read-only" in create_args
     assert "--cap-drop" in create_args and "ALL" in create_args
-    assert "--pids-limit" in create_args
-    assert "--memory-swap" in create_args
+    assert "--pids-limit" in create_args and "--memory-swap" in create_args
     assert "--publish" not in create_args and "-p" not in create_args
-    assert "--mount" in create_args
-    assert create_args[create_args.index("--mount") + 1] == f"type=volume,source=kuroai-ws-data-{workspace_id.hex},target=/workspace"
+    assert create_args[create_args.index("--mount") + 1] == f"type=volume,source={volume_name},target=/workspace"
     assert kwargs_not_shell(calls)
 
 
 def kwargs_not_shell(calls):
     return all(call_kwargs.get("shell") is not True for _, call_kwargs in calls)
+
+
+def test_docker_runtime_readiness_fails_closed_without_quota_driver():
+    from runtime.engine import DockerRuntime
+    images = {"python": "registry.example/python@sha256:" + "a" * 64, "node": "registry.example/node@sha256:" + "b" * 64, "go": "registry.example/go@sha256:" + "c" * 64}
+    assert not DockerRuntime(images, volume_driver="local", volume_quota_enforced=True).check_ready()
+
+
+def test_docker_runtime_readiness_requires_loaded_quota_driver(monkeypatch):
+    import json
+    import subprocess
+    from types import SimpleNamespace
+    from runtime.engine import DockerRuntime
+    info = {"Runtimes": {"runsc": {"path": "runsc"}}, "Plugins": {"Volume": ["local", "quota-driver"]}}
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=json.dumps(info), stderr=""))
+    images = {"python": "registry.example/python@sha256:" + "a" * 64, "node": "registry.example/node@sha256:" + "b" * 64, "go": "registry.example/go@sha256:" + "c" * 64}
+    assert DockerRuntime(images, volume_driver="quota-driver", volume_quota_enforced=True).check_ready()
+    assert not DockerRuntime(images, volume_driver="missing-driver", volume_quota_enforced=True).check_ready()
+    assert not DockerRuntime(images, volume_driver="quota-driver", volume_quota_enforced=False).check_ready()
+
+
+def test_workspace_volume_is_created_with_requested_quota_option():
+    import json
+    from runtime.engine import DockerRuntime
+    workspace_id = uuid4()
+    volume_name = f"kuroai-ws-data-{workspace_id.hex}"
+    volume = {"Driver": "quota-driver", "Options": {"size": "512M"}, "Labels": {"kuroai.managed": "true", "kuroai.workspace_id": str(workspace_id)}}
+    calls = []
+    runtime = DockerRuntime({}, volume_driver="quota-driver", volume_quota_enforced=True)
+    def fake_run(*args, **kwargs):
+        calls.append(args)
+        if args[:3] == ("volume", "inspect", "--format"):
+            return json.dumps(volume)
+        if args[:2] == ("volume", "create"):
+            return volume_name
+        if args[:2] == ("info", "--format"):
+            return json.dumps({"Plugins": {"Volume": ["quota-driver"]}})
+        raise AssertionError(args)
+    runtime._run = fake_run
+    runtime._ensure_workspace_volume(volume_name, workspace_id, 512)
+    create = next(call for call in calls if call[:2] == ("volume", "create"))
+    assert create[create.index("--driver") + 1] == "quota-driver"
+    assert create[create.index("--opt") + 1] == "size=512M"
 
 
 def test_docker_runtime_requires_valid_sha256_image_digests():
