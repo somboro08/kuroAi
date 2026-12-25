@@ -500,3 +500,35 @@ def test_orphan_runtime_cleanup_sends_complete_database_registry(monkeypatch):
         assert calls[0][2]["dry_run"] is False
         assert len(calls[0][2]["referenced_workspace_ids"]) == 1
         assert calls[0][3]["request_timeout_seconds"] == 60.0
+
+
+@pytest.mark.skipif(not __import__("os").getenv("TEST_POSTGRES_URL"), reason="requires a dedicated PostgreSQL integration database")
+def test_postgres_admission_serializes_concurrent_workspace_creations(monkeypatch):
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+    from app.core.config import Settings
+
+    engine = create_engine(os.environ["TEST_POSTGRES_URL"], pool_size=5, max_overflow=5)
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(workspace_service, "get_settings", lambda: Settings(sandbox_max_workspaces_per_user=1, sandbox_max_workspaces_per_project=5, sandbox_max_provisioning_per_user=5, sandbox_max_provisioning_per_project=5))
+    monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
+    monkeypatch.setattr(workspace_service, "_runtime_request", lambda *args, **kwargs: {"id": f"runner-{uuid4()}", "status": "provisioning"})
+    with Session(engine) as db:
+        user, first_task = setup_task(db)
+        second_task = create_agent_task(db, user, AgentTaskCreate(project_id=first_task.project_id, max_budget_fcfa=Decimal("100"), max_iterations=5))
+        user_id, task_ids = user.id, [first_task.id, second_task.id]
+
+    def attempt(task_id):
+        with Session(engine) as db:
+            user_proxy = type("UserRef", (), {"id": user_id})()
+            try:
+                workspace_service.create_agent_workspace(db, user_proxy, task_id, AgentWorkspaceCreate())
+                return "created"
+            except HTTPException as exc:
+                return exc.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(attempt, task_ids))
+    assert sorted(map(str, outcomes)) == ["429", "created"]
+    with Session(engine) as db:
+        assert db.query(AgentWorkspace).filter(AgentWorkspace.created_by == user_id, AgentWorkspace.status.in_(("provisioning", "ready", "stopped"))).count() == 1
