@@ -27,6 +27,9 @@ class FakeRuntime:
     def storage_usage(self, workspace_id):
         return {"workspace_id": str(workspace_id), "volume_name": "kuroai-ws-data-test", "usage_bytes": 4096, "reference_count": 1, "measurement_available": True}
 
+    def storage_health(self):
+        return {"quota_enforced": True, "configured_driver": "quota-driver", "driver_available": True, "size_option": "size", "size_suffix": "M"}
+
 
 def payload():
     return {
@@ -87,6 +90,16 @@ def test_runtime_workspace_id_cleanup_is_authenticated():
     response = client.delete(f"/v1/workspaces/by-workspace/{workspace_id}", headers={"Authorization": "Bearer runtime-secret"})
     assert response.status_code == 204
     assert runtime.deleted == [f"workspace:{workspace_id}"]
+
+
+def test_runtime_storage_health_is_authenticated_and_reports_quota_status():
+    runtime = FakeRuntime()
+    client = TestClient(create_app(engine=runtime, token="runtime-secret"))
+    assert client.get("/v1/storage/health").status_code == 401
+    response = client.get("/v1/storage/health", headers={"Authorization": "Bearer runtime-secret"})
+    assert response.status_code == 200
+    assert response.json()["quota_enforced"] is True
+    assert response.json()["configured_driver"] == "quota-driver"
 
 
 def test_runtime_storage_usage_is_authenticated():

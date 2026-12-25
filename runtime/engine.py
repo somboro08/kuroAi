@@ -31,7 +31,7 @@ MAX_COMMAND_STDIN_BYTES = 256 * 1024
 
 
 class DockerRuntime:
-    def __init__(self, images: dict[str, str], *, docker_binary: str = "docker", volume_driver: str | None = None, volume_size_option: str = "size", volume_size_suffix: str = "M", volume_quota_enforced: bool | None = None):
+    def __init__(self, images: dict[str, str], *, docker_binary: str = "docker", volume_driver: str | None = None, volume_size_option: str | None = None, volume_size_suffix: str | None = None, volume_quota_enforced: bool | None = None):
         self.images = images
         self.docker_binary = docker_binary
         self.volume_driver = (volume_driver if volume_driver is not None else os.getenv("RUNTIME_VOLUME_DRIVER", "")).strip()
