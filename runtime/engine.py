@@ -452,7 +452,15 @@ class DockerRuntime:
         if labels.get("kuroai.managed") != "true" or labels.get("kuroai.workspace_id") != str(workspace_id):
             raise RuntimeNotFound("Workspace storage not found")
         available = isinstance(size, int) and size >= 0
-        return {"workspace_id": str(workspace_id), "volume_name": volume_name, "usage_bytes": size if available else None, "reference_count": refs if isinstance(refs, int) and refs >= 0 else None, "measurement_available": available}
+        storage_health = self.storage_health()
+        return {
+            "workspace_id": str(workspace_id),
+            "volume_name": volume_name,
+            "usage_bytes": size if available else None,
+            "reference_count": refs if isinstance(refs, int) and refs >= 0 else None,
+            "measurement_available": available,
+            "quota_enforced": storage_health["quota_enforced"] and volume.get("Driver") == self.volume_driver and (volume.get("Options") or {}).get(self.volume_size_option) is not None,
+        }
 
     def stop(self, container_id: str) -> None:
         self._assert_managed_workspace(container_id)

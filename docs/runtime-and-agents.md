@@ -135,3 +135,8 @@ Stopped workspaces are retained for 24 hours by default. The stop operation sets
 
 
 Curated runtime images must create `/workspace` in the image layer and set it to UID/GID `10001:10001` before publication (for example, `RUN mkdir -p /workspace && chown 10001:10001 /workspace`). Docker populates a new empty named volume from the image mountpoint; without the correct ownership, the non-root workspace process may be unable to write. Verify this for every digest-pinned template image before enabling the runtime.
+
+
+### Workspace storage telemetry
+
+The owner-scoped control-plane endpoint `GET /api/v1/agent-tasks/workspaces/{workspace_id}/storage` proxies to the private runtime storage endpoint. It returns the configured disk limit, measured bytes when the volume driver supplies Docker `UsageData`, a percentage and an 80% near-limit warning. If the driver cannot measure usage, the API returns `measurement_available=false` and null usage/percentage; it never substitutes zero. `quota_enforced` reflects the runtime's configured and loaded quota-aware volume driver plus per-volume driver/size-option metadata. This is an operational attestation, not an independent proof that a third-party plugin enforces hard quotas: production rollout must validate the selected driver's documented semantics and perform an over-limit write test on the actual Linux host. The private runtime token and volume name are not returned to API clients.

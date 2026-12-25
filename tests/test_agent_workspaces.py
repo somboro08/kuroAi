@@ -398,3 +398,60 @@ def test_stopped_workspace_gets_retention_deadline_and_is_deleted_afterward(monk
         assert workspace_service.cleanup_expired_agent_workspaces(db) == 1
         assert workspace.status == "expired"
         assert calls[-1] == ("DELETE", f"/v1/workspaces/by-workspace/{workspace.id}")
+
+
+def test_workspace_storage_is_owner_scoped_and_reports_unknown_usage(monkeypatch):
+    engine = make_db()
+    calls = []
+    monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
+    def fake_request(method, path, base, token, payload=None, **kwargs):
+        calls.append((method, path, base, token))
+        return {
+            "workspace_id": path.rsplit("/", 1)[-1],
+            "usage_bytes": None,
+            "reference_count": 1,
+            "measurement_available": False,
+            "quota_enforced": True,
+        }
+    monkeypatch.setattr(workspace_service, "_runtime_request", fake_request)
+    from app.models.auth import User
+    with Session(engine) as db:
+        user, task = setup_task(db)
+        other = User(fullname="Other owner", email=f"{uuid4()}@example.test", password_hash="unused")
+        db.add(other)
+        db.commit()
+        workspace = workspace_service.create_agent_workspace(
+            db, user, task.id, AgentWorkspaceCreate()
+        )
+        storage = workspace_service.get_agent_workspace_storage(db, user, workspace.id)
+        assert storage.measurement_available is False
+        assert storage.usage_bytes is None
+        assert storage.usage_percent is None
+        assert storage.quota_enforced is True
+        assert storage.limit_bytes == workspace.disk_limit_mb * 1024 * 1024
+        assert calls[-1][0:2] == ("GET", f"/v1/storage/workspaces/{workspace.id}")
+        assert calls[-1][3] == "secret"
+        with pytest.raises(HTTPException) as error:
+            workspace_service.get_agent_workspace_storage(db, other, workspace.id)
+        assert error.value.status_code == 404
+
+
+def test_workspace_storage_warns_at_eighty_percent(monkeypatch):
+    engine = make_db()
+    monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
+    def fake_request(method, path, base, token, payload=None, **kwargs):
+        return {
+            "workspace_id": path.rsplit("/", 1)[-1],
+            "usage_bytes": 1800 * 1024 * 1024,
+            "reference_count": 1,
+            "measurement_available": True,
+            "quota_enforced": True,
+        }
+    monkeypatch.setattr(workspace_service, "_runtime_request", fake_request)
+    with Session(engine) as db:
+        user, task = setup_task(db)
+        workspace = workspace_service.create_agent_workspace(db, user, task.id, AgentWorkspaceCreate())
+        storage = workspace_service.get_agent_workspace_storage(db, user, workspace.id)
+        assert storage.usage_percent == 87.89
+        assert storage.near_limit is True
+

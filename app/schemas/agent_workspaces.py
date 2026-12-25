@@ -125,3 +125,14 @@ class AgentWorkspaceFileReadResponse(BaseModel):
     path: str
     content_base64: str
     size_bytes: int
+
+
+class AgentWorkspaceStorageResponse(BaseModel):
+    workspace_id: UUID
+    usage_bytes: int | None
+    limit_bytes: int
+    usage_percent: float | None
+    measurement_available: bool
+    near_limit: bool
+    quota_enforced: bool
+    reference_count: int | None

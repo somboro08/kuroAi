@@ -14,6 +14,7 @@ from app.schemas.agent_workspaces import (
     AgentWorkspaceFileReadResponse,
     AgentWorkspaceFileWriteRequest,
     AgentWorkspaceFileWriteResponse,
+    AgentWorkspaceStorageResponse,
 )
 from app.services.agent_tasks import create_agent_task, get_agent_task, update_agent_task_status, record_agent_tool_run, list_agent_tool_runs
 from app.services.rate_limit import enforce_request_limits
@@ -27,6 +28,7 @@ from app.services.agent_workspaces import (
     read_agent_workspace_file,
     write_agent_workspace_file,
     heartbeat_agent_workspace,
+    get_agent_workspace_storage,
 )
 
 router = APIRouter(prefix="/agent-tasks", tags=["agent tasks"])
@@ -147,6 +149,15 @@ async def read_workspace_file(
     await enforce_request_limits(principal, workspace.project_id, db)
     return read_agent_workspace_file(db, principal.user, workspace_id, data)
 
+
+
+@router.get("/workspaces/{workspace_id}/storage", response_model=AgentWorkspaceStorageResponse, summary="Inspect workspace disk usage and quota status")
+async def read_workspace_storage(workspace_id: UUID, principal: CurrentPrincipal, db: DbSession) -> AgentWorkspaceStorageResponse:
+    workspace = get_agent_workspace(db, principal.user, workspace_id)
+    if principal.project_id is not None and principal.project_id != workspace.project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent workspace not found")
+    await enforce_request_limits(principal, workspace.project_id, db)
+    return get_agent_workspace_storage(db, principal.user, workspace_id)
 
 
 @router.post("/workspaces/{workspace_id}/heartbeat", response_model=AgentWorkspaceResponse, summary="Renew an active workspace idle lease")

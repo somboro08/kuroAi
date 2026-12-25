@@ -262,6 +262,41 @@ def _require_ready_workspace(db: Session, user, workspace_id: UUID) -> AgentWork
     return workspace
 
 
+def get_agent_workspace_storage(db: Session, user, workspace_id: UUID):
+    """Return owner-scoped storage telemetry without exposing the private runtime credentials."""
+    from app.schemas.agent_workspaces import AgentWorkspaceStorageResponse
+
+    workspace = get_agent_workspace(db, user, workspace_id)
+    if workspace.status not in {"ready", "stopped"}:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Workspace storage is not available")
+    base_url, token = _runtime_config()
+    result = _runtime_request(
+        "GET",
+        f"/v1/storage/workspaces/{workspace.id}",
+        base_url,
+        token,
+    )
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Invalid storage response from isolated runtime")
+    usage = result.get("usage_bytes")
+    measured = result.get("measurement_available") is True and isinstance(usage, int) and usage >= 0
+    limit_bytes = workspace.disk_limit_mb * 1024 * 1024
+    percent = round((usage / limit_bytes) * 100, 2) if measured and limit_bytes > 0 else None
+    try:
+        return AgentWorkspaceStorageResponse(
+            workspace_id=workspace.id,
+            usage_bytes=usage if measured else None,
+            limit_bytes=limit_bytes,
+            usage_percent=percent,
+            measurement_available=measured,
+            near_limit=bool(percent is not None and percent >= 80),
+            quota_enforced=result.get("quota_enforced") is True,
+            reference_count=result.get("reference_count") if isinstance(result.get("reference_count"), int) and result.get("reference_count") >= 0 else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Invalid storage response from isolated runtime") from exc
+
+
 def execute_agent_workspace_command(
     db: Session, user, workspace_id: UUID, data: AgentWorkspaceExecRequest
 ) -> AgentWorkspaceExecResponse:
