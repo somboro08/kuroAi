@@ -459,3 +459,25 @@ def test_workspace_storage_warns_at_eighty_percent(monkeypatch):
         assert storage.usage_percent == 87.89
         assert storage.near_limit is True
 
+
+
+def test_stale_provisioning_workspace_is_cleaned_before_idle_expiry(monkeypatch):
+    from datetime import datetime, timezone
+    engine = make_db()
+    monkeypatch.setenv("SANDBOX_PROVISIONING_TIMEOUT_SECONDS", "60")
+    monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
+    calls = []
+    def fake_request(method, path, base, token, payload=None):
+        calls.append((method, path))
+        return {"id": "runner-pending", "status": "provisioning"} if method == "POST" else {}
+    monkeypatch.setattr(workspace_service, "_runtime_request", fake_request)
+    with Session(engine) as db:
+        user, task = setup_task(db)
+        workspace = workspace_service.create_agent_workspace(db, user, task.id, AgentWorkspaceCreate())
+        workspace.status = "provisioning"
+        workspace.expires_at = datetime.now(timezone.utc) + timedelta(hours=2)
+        workspace.created_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        db.commit()
+        assert workspace_service.cleanup_expired_agent_workspaces(db) == 1
+        assert workspace.status == "expired"
+        assert calls[-1] == ("DELETE", f"/v1/workspaces/by-workspace/{workspace.id}")

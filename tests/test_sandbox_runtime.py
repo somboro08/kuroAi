@@ -545,3 +545,26 @@ def test_runtime_stop_and_start_keep_workspace_volume():
     started = client.post(f"/v1/workspaces/{runtime_id}/start", headers=headers)
     assert stopped.status_code == 204 and started.status_code == 204
     assert runtime.stopped == [runtime_id] and runtime.started == [runtime_id]
+
+
+def test_runtime_host_storage_health_is_authenticated():
+    class HostMetricsRuntime(FakeRuntime):
+        def host_storage_health(self):
+            return {"measurement_available": True, "free_bytes": 100, "free_percent": 10, "low_disk": True}
+    client = TestClient(create_app(engine=HostMetricsRuntime(), token="runtime-secret"))
+    assert client.get("/v1/host/storage/health").status_code == 401
+    response = client.get("/v1/host/storage/health", headers={"Authorization": "Bearer runtime-secret"})
+    assert response.status_code == 200
+    assert response.json()["low_disk"] is True
+
+
+def test_runtime_orphan_cleanup_is_authenticated_and_defaults_to_dry_run():
+    class OrphanRuntime(FakeRuntime):
+        def cleanup_orphaned_workspaces(self, referenced_workspace_ids, *, dry_run=True):
+            return {"dry_run": dry_run, "orphan_count": 1, "orphan_workspace_ids": [str(uuid4())], "removed_workspace_ids": [], "failures": []}
+    client = TestClient(create_app(engine=OrphanRuntime(), token="runtime-secret"))
+    body = {"referenced_workspace_ids": []}
+    assert client.post("/v1/maintenance/orphans", json=body).status_code == 401
+    response = client.post("/v1/maintenance/orphans", json=body, headers={"Authorization": "Bearer runtime-secret"})
+    assert response.status_code == 200
+    assert response.json()["dry_run"] is True

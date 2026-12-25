@@ -1,11 +1,13 @@
 """Workspace lifecycle control plane; code execution is delegated to a separate runtime."""
 from datetime import datetime, timedelta, timezone
+import logging
+import os
 import re
 from uuid import UUID
 
 import httpx
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -25,6 +27,14 @@ from app.services.agent_tasks import get_agent_task
 
 
 STOPPED_WORKSPACE_RETENTION_SECONDS = 24 * 60 * 60
+logger = logging.getLogger(__name__)
+
+
+def _provisioning_timeout_seconds() -> int:
+    try:
+        return min(3600, max(60, int(os.getenv("SANDBOX_PROVISIONING_TIMEOUT_SECONDS", "600"))))
+    except ValueError:
+        return 600
 
 
 def _runtime_config() -> tuple[str, str]:
@@ -362,8 +372,12 @@ def cleanup_expired_agent_workspaces(db: Session, *, batch_size: int = 25) -> in
         db.scalars(
             select(AgentWorkspace)
             .where(
-                AgentWorkspace.expires_at <= now,
                 AgentWorkspace.status.in_(("provisioning", "ready", "stopped")),
+                or_(
+                    AgentWorkspace.expires_at <= now,
+                    (AgentWorkspace.status == "provisioning")
+                    & (AgentWorkspace.created_at <= now - timedelta(seconds=_provisioning_timeout_seconds())),
+                ),
             )
             .order_by(AgentWorkspace.expires_at.asc())
             .limit(batch_size)
@@ -376,10 +390,16 @@ def cleanup_expired_agent_workspaces(db: Session, *, batch_size: int = 25) -> in
             base_url, token = _runtime_config()
             # Workspace-ID cleanup also catches storage created before a container ID was returned.
             _runtime_request("DELETE", f"/v1/workspaces/by-workspace/{workspace.id}", base_url, token)
-        except HTTPException:
+        except HTTPException as exc:
             # Do not mark it expired until the runtime confirms deletion.
+            logger.warning("Workspace cleanup failed; retrying workspace_id=%s status=%s http_status=%s", workspace.id, workspace.status, exc.status_code)
             db.rollback()
             continue
+        if workspace.status == "provisioning":
+            created_at = workspace.created_at
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            logger.warning("Expired stuck workspace provisioning workspace_id=%s age_seconds=%s", workspace.id, int((now - created_at).total_seconds()))
         workspace.status = "expired"
         workspace.stopped_at = now
         workspace.error_message = None
