@@ -443,6 +443,8 @@ def cleanup_orphaned_runtime_workspaces(db: Session, *, dry_run: bool = False) -
     """Reconcile runtime Docker resources against the complete control-plane workspace registry."""
     base_url, token = _runtime_config()
     referenced_ids = list(db.scalars(select(AgentWorkspace.id)).all())
+    if not referenced_ids and not dry_run and os.getenv("SANDBOX_ORPHAN_CLEANUP_ALLOW_EMPTY_REGISTRY", "false").lower() != "true":
+        raise HTTPException(status_code=409, detail="Refusing destructive orphan cleanup with an empty workspace registry")
     result = _runtime_request(
         "POST",
         "/v1/maintenance/orphans",

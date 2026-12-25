@@ -532,3 +532,12 @@ def test_postgres_admission_serializes_concurrent_workspace_creations(monkeypatc
     assert sorted(map(str, outcomes)) == ["429", "created"]
     with Session(engine) as db:
         assert db.query(AgentWorkspace).filter(AgentWorkspace.created_by == user_id, AgentWorkspace.status.in_(("provisioning", "ready", "stopped"))).count() == 1
+
+
+def test_orphan_cleanup_refuses_empty_registry_by_default(monkeypatch):
+    engine = make_db()
+    monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
+    with Session(engine) as db:
+        with pytest.raises(HTTPException) as error:
+            workspace_service.cleanup_orphaned_runtime_workspaces(db, dry_run=False)
+        assert error.value.status_code == 409

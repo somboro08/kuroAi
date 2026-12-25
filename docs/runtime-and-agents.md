@@ -154,3 +154,5 @@ Admission uses transaction-scoped row locks on the owning user and project befor
 
 
 The workspace-cleaner performs a destructive orphan reconciliation every 10 minutes after its initial pass. It sends the runtime the complete set of workspace UUIDs currently persisted in PostgreSQL; the runtime removes only managed containers/volumes whose UUID is absent from that set. The operation logs discovered, removed and failed counts. Keep the workspace-cleaner running as a required production service, alert if its logs stop, and retain the runtime token exclusively in the API/cleaner environment.
+
+For safety, destructive reconciliation refuses an empty workspace registry unless SANDBOX_ORPHAN_CLEANUP_ALLOW_EMPTY_REGISTRY=true is explicitly set in the cleaner environment. This prevents a transiently misconfigured/empty control-plane database from deleting every runtime workspace. Dry-run remains available with an empty registry.
