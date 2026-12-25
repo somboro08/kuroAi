@@ -489,6 +489,8 @@ def test_orphan_runtime_cleanup_sends_complete_database_registry(monkeypatch):
     calls = []
     def fake_request(method, path, base, token, payload=None, **kwargs):
         calls.append((method, path, payload, kwargs))
+        if path == "/v1/workspaces":
+            return {"id": "runner-registry-test", "status": "ready"}
         return {"dry_run": False, "orphan_count": 0, "orphan_workspace_ids": [], "removed_workspace_ids": [], "failures": []}
     monkeypatch.setattr(workspace_service, "_runtime_request", fake_request)
     with Session(engine) as db:
