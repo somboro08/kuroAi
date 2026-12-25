@@ -67,6 +67,19 @@ def create_agent_workspace(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
     base_url, token = _runtime_config()
 
+    locked_task = db.scalar(select(AgentTask).where(AgentTask.id == task.id).with_for_update())
+    if locked_task is None or locked_task.status != "active":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
+
+    active = db.scalar(
+        select(AgentWorkspace).where(
+            AgentWorkspace.task_id == task.id,
+            AgentWorkspace.status.in_(("provisioning", "ready", "stopped")),
+        )
+    )
+    if active is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This agent task already has an active workspace")
+
     settings = get_settings()
     # Lock owner then project in a stable order to serialize admission on PostgreSQL.
     db.scalar(select(User.id).where(User.id == user.id).with_for_update())
@@ -94,19 +107,6 @@ def create_agent_workspace(
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="User workspace provisioning limit reached")
     if project_provisioning >= settings.sandbox_max_provisioning_per_project:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Project workspace provisioning limit reached")
-
-    locked_task = db.scalar(select(AgentTask).where(AgentTask.id == task.id).with_for_update())
-    if locked_task is None or locked_task.status != "active":
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Agent task is not active")
-
-    active = db.scalar(
-        select(AgentWorkspace).where(
-            AgentWorkspace.task_id == task.id,
-            AgentWorkspace.status.in_(("provisioning", "ready", "stopped")),
-        )
-    )
-    if active is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This agent task already has an active workspace")
 
     workspace = AgentWorkspace(
         task_id=task.id,

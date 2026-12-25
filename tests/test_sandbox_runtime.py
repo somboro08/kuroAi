@@ -192,6 +192,8 @@ def test_docker_runtime_always_requests_gvisor_without_shell_interpolation(monke
         if args[1:3] == ["info", "--format"]:
             return SimpleNamespace(returncode=0, stdout=json.dumps({"Runtimes": {"runsc": {"path": "runsc"}}, "Plugins": {"Volume": ["quota-driver"]}}), stderr="")
         if args[1:3] in (["volume", "inspect"], ["volume", "create"]):
+            if args[2] == "inspect" and not any(call_args[0][1:3] == ["volume", "create"] for call_args in calls):
+                return SimpleNamespace(returncode=1, stdout="", stderr="Error: No such volume")
             return SimpleNamespace(returncode=0, stdout=json.dumps(volume) if args[2] == "inspect" else volume_name, stderr="")
         if args[1] == "create":
             return SimpleNamespace(returncode=0, stdout="c" * 64, stderr="")
@@ -248,6 +250,8 @@ def test_workspace_volume_is_created_with_requested_quota_option():
     def fake_run(*args, **kwargs):
         calls.append(args)
         if args[:3] == ("volume", "inspect", "--format"):
+            if not any(call[:2] == ("volume", "create") for call in calls):
+                raise RuntimeUnavailable("No such volume")
             return json.dumps(volume)
         if args[:2] == ("volume", "create"):
             return volume_name
