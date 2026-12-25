@@ -568,3 +568,44 @@ def test_runtime_orphan_cleanup_is_authenticated_and_defaults_to_dry_run():
     response = client.post("/v1/maintenance/orphans", json=body, headers={"Authorization": "Bearer runtime-secret"})
     assert response.status_code == 200
     assert response.json()["dry_run"] is True
+
+
+def test_docker_runtime_host_storage_health_reports_low_disk(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from runtime.engine import DockerRuntime
+    monkeypatch.setattr("runtime.engine.shutil.disk_usage", lambda path: SimpleNamespace(total=1000, used=920, free=80))
+    runtime = DockerRuntime({})
+    runtime._run = lambda *args, **kwargs: json.dumps({"DockerRootDir": "/var/lib/docker"})
+    health = runtime.host_storage_health()
+    assert health["measurement_available"] is True
+    assert health["free_bytes"] == 80
+    assert health["low_disk"] is True
+
+
+def test_docker_runtime_orphan_cleanup_dry_run_and_removes_only_unreferenced_ids():
+    import json
+    from runtime.engine import DockerRuntime
+    orphan_id = uuid4()
+    referenced_id = uuid4()
+    calls = []
+    def fake_run(*args, **kwargs):
+        calls.append(args)
+        if args[:4] == ("volume", "ls", "-q", "--filter"):
+            return "orphan-volume"
+        if args[:3] == ("volume", "inspect", "--format"):
+            return json.dumps({"kuroai.managed": "true", "kuroai.workspace_id": str(orphan_id)})
+        if args[:2] == ("ps", "-aq"):
+            return ""
+        if args[:2] == ("volume", "rm"):
+            return ""
+        raise AssertionError(args)
+    runtime = DockerRuntime({})
+    runtime._run = fake_run
+    dry = runtime.cleanup_orphaned_workspaces({referenced_id}, dry_run=True)
+    assert dry["orphan_count"] == 1
+    assert dry["removed_workspace_ids"] == []
+    calls.clear()
+    removed = runtime.cleanup_orphaned_workspaces({referenced_id}, dry_run=False)
+    assert removed["removed_workspace_ids"] == [str(orphan_id)]
+    assert ("volume", "rm", f"kuroai-ws-data-{orphan_id.hex}") in calls
