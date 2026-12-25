@@ -42,6 +42,10 @@ def create_app(*, engine=None, token: str | None = None) -> FastAPI:
         ready = bool(runtime_engine.check_ready())
         return {"status": "ready" if ready else "not_ready", "isolation": "gvisor-runsc"}
 
+    @app.get("/v1/storage/health")
+    def read_storage_health(_: None = Depends(authenticate)):
+        return runtime_engine.storage_health()
+
     @app.post("/v1/workspaces", response_model=WorkspaceResponse, status_code=status.HTTP_201_CREATED)
     def create_workspace(payload: CreateWorkspaceRequest, _: None = Depends(authenticate)):
         try:

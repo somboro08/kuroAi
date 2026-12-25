@@ -31,9 +31,28 @@ MAX_COMMAND_STDIN_BYTES = 256 * 1024
 
 
 class DockerRuntime:
-    def __init__(self, images: dict[str, str], *, docker_binary: str = "docker"):
+    def __init__(self, images: dict[str, str], *, docker_binary: str = "docker", volume_driver: str | None = None, volume_size_option: str = "size", volume_size_suffix: str = "M", volume_quota_enforced: bool | None = None):
         self.images = images
         self.docker_binary = docker_binary
+        self.volume_driver = (volume_driver if volume_driver is not None else os.getenv("RUNTIME_VOLUME_DRIVER", "")).strip()
+        self.volume_size_option = volume_size_option or os.getenv("RUNTIME_VOLUME_SIZE_OPTION", "size")
+        self.volume_size_suffix = volume_size_suffix or os.getenv("RUNTIME_VOLUME_SIZE_SUFFIX", "M")
+        if volume_quota_enforced is None:
+            volume_quota_enforced = os.getenv("RUNTIME_VOLUME_QUOTA_ENFORCED", "false").lower() == "true"
+        self.volume_quota_enforced = volume_quota_enforced
+
+    def _storage_configuration_valid(self) -> bool:
+        return bool(self.volume_driver and self.volume_driver != "local" and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", self.volume_size_option) and self.volume_size_suffix in {"M", "G"} and self.volume_quota_enforced)
+
+    def storage_health(self) -> dict:
+        plugin_available = False
+        if self._storage_configuration_valid():
+            try:
+                info = json.loads(self._run("info", "--format", "{{json .}}"))
+                plugin_available = self.volume_driver in ((info.get("Plugins") or {}).get("Volume") or [])
+            except (RuntimeUnavailable, ValueError, AttributeError):
+                plugin_available = False
+        return {"quota_enforced": bool(self._storage_configuration_valid() and plugin_available), "configured_driver": self.volume_driver or None, "driver_available": plugin_available, "size_option": self.volume_size_option, "size_suffix": self.volume_size_suffix}
 
     def _run(self, *args: str, timeout: int = 20) -> str:
         try:
@@ -58,11 +77,15 @@ class DockerRuntime:
             return False
         if any(not IMAGE_DIGEST_RE.fullmatch(image) for image in self.images.values()):
             return False
+        if not self._storage_configuration_valid():
+            return False
         try:
-            runtimes = json.loads(self._run("info", "--format", "{{json .Runtimes}}"))
+            info = json.loads(self._run("info", "--format", "{{json .}}"))
         except (RuntimeUnavailable, ValueError):
             return False
-        return isinstance(runtimes, dict) and "runsc" in runtimes
+        runtimes = info.get("Runtimes") or {}
+        volume_plugins = (info.get("Plugins") or {}).get("Volume") or []
+        return isinstance(runtimes, dict) and "runsc" in runtimes and isinstance(volume_plugins, list) and self.volume_driver in volume_plugins
 
     def create(self, workspace_id: UUID, template: str, idle_timeout_seconds: int, resources) -> str:
         if not self.check_ready():
@@ -73,7 +96,7 @@ class DockerRuntime:
 
         name = f"kuroai-ws-{workspace_id.hex}"
         volume_name = f"kuroai-ws-data-{workspace_id.hex}"
-        self._ensure_workspace_volume(volume_name, workspace_id)
+        self._ensure_workspace_volume(volume_name, workspace_id, resources.disk_mb)
         expires_at = str(int(time.time()) + idle_timeout_seconds)
         args = [
             "create",
@@ -118,19 +141,26 @@ class DockerRuntime:
             raise
         return container_id
 
-    def _ensure_workspace_volume(self, volume_name: str, workspace_id: UUID) -> None:
+    def _ensure_workspace_volume(self, volume_name: str, workspace_id: UUID, disk_mb: int) -> None:
+        if not self.storage_health()["quota_enforced"]:
+            raise RuntimeUnavailable("A quota-enforcing workspace volume driver is required")
+        expected_size = f"{disk_mb}{self.volume_size_suffix}"
         try:
-            managed = self._run("volume", "inspect", "--format", '{{ index .Labels "kuroai.managed" }}', volume_name)
+            raw = self._run("volume", "inspect", "--format", "{{json .}}", volume_name)
         except RuntimeUnavailable as exc:
             if "No such volume" not in str(exc):
                 raise
-            self._run("volume", "create", "--label", "kuroai.managed=true", "--label", f"kuroai.workspace_id={workspace_id}", volume_name)
-            managed = self._run("volume", "inspect", "--format", '{{ index .Labels "kuroai.managed" }}', volume_name)
-        if managed != "true":
+            self._run("volume", "create", "--driver", self.volume_driver, "--opt", f"{self.volume_size_option}={expected_size}", "--label", "kuroai.managed=true", "--label", f"kuroai.workspace_id={workspace_id}", volume_name)
+            raw = self._run("volume", "inspect", "--format", "{{json .}}", volume_name)
+        try:
+            volume = json.loads(raw)
+            labels, options, driver = volume.get("Labels") or {}, volume.get("Options") or {}, volume.get("Driver")
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise RuntimeUnavailable("Docker returned invalid workspace volume metadata") from exc
+        if labels.get("kuroai.managed") != "true" or labels.get("kuroai.workspace_id") != str(workspace_id):
             raise RuntimeConflict("Workspace storage volume is not managed by KuroAI")
-        owner = self._run("volume", "inspect", "--format", '{{ index .Labels "kuroai.workspace_id" }}', volume_name)
-        if owner != str(workspace_id):
-            raise RuntimeConflict("Workspace storage volume belongs to another workspace")
+        if driver != self.volume_driver or options.get(self.volume_size_option) != expected_size:
+            raise RuntimeConflict("Workspace volume does not have the required quota configuration")
 
     def _workspace_volume_for_container(self, container_id: str) -> str:
         workspace_id = self._run("inspect", "--format", '{{ index .Config.Labels "kuroai.workspace_id" }}', container_id)
