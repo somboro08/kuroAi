@@ -406,6 +406,8 @@ def test_workspace_storage_is_owner_scoped_and_reports_unknown_usage(monkeypatch
     monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
     def fake_request(method, path, base, token, payload=None, **kwargs):
         calls.append((method, path, base, token))
+        if path == "/v1/workspaces":
+            return {"id": "runner-storage", "status": "ready"}
         return {
             "workspace_id": path.rsplit("/", 1)[-1],
             "usage_bytes": None,
@@ -440,6 +442,8 @@ def test_workspace_storage_warns_at_eighty_percent(monkeypatch):
     engine = make_db()
     monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
     def fake_request(method, path, base, token, payload=None, **kwargs):
+        if path == "/v1/workspaces":
+            return {"id": "runner-storage", "status": "ready"}
         return {
             "workspace_id": path.rsplit("/", 1)[-1],
             "usage_bytes": 1800 * 1024 * 1024,
