@@ -5,6 +5,7 @@ import re
 import selectors
 import subprocess
 import time
+import shutil
 from uuid import UUID
 
 
@@ -391,18 +392,21 @@ class DockerRuntime:
     def delete_workspace(self, workspace_id: UUID) -> None:
         """Remove managed containers and storage even when provisioning left no container."""
         volume_name = f"kuroai-ws-data-{workspace_id.hex}"
+        volume_exists = True
         try:
             labels_raw = self._run("volume", "inspect", "--format", "{{json .Labels}}", volume_name)
         except RuntimeUnavailable as exc:
             if "No such volume" in str(exc):
-                return
-            raise
-        try:
-            labels = json.loads(labels_raw)
-        except (ValueError, TypeError) as exc:
-            raise RuntimeNotFound("Workspace storage not found") from exc
-        if labels.get("kuroai.managed") != "true" or labels.get("kuroai.workspace_id") != str(workspace_id):
-            raise RuntimeNotFound("Workspace storage not found")
+                volume_exists = False
+            else:
+                raise
+        if volume_exists:
+            try:
+                labels = json.loads(labels_raw)
+            except (ValueError, TypeError) as exc:
+                raise RuntimeNotFound("Workspace storage not found") from exc
+            if labels.get("kuroai.managed") != "true" or labels.get("kuroai.workspace_id") != str(workspace_id):
+                raise RuntimeNotFound("Workspace storage not found")
         container_ids = self._run("ps", "-aq", "--filter", "label=kuroai.managed=true", "--filter", f"label=kuroai.workspace_id={workspace_id}").splitlines()
         for container_id in filter(None, container_ids):
             if not CONTAINER_ID_RE.fullmatch(container_id):
@@ -415,11 +419,63 @@ class DockerRuntime:
             if container_labels.get("kuroai.managed") != "true" or container_labels.get("kuroai.workspace_id") != str(workspace_id):
                 raise RuntimeNotFound("Workspace container not found")
             self._run("rm", "-f", container_id)
+        if volume_exists:
+            try:
+                self._run("volume", "rm", volume_name)
+            except RuntimeUnavailable as exc:
+                if "No such volume" not in str(exc):
+                    raise
+
+    def host_storage_health(self) -> dict:
+        """Measure free space on the Docker data-root filesystem when locally visible."""
         try:
-            self._run("volume", "rm", volume_name)
-        except RuntimeUnavailable as exc:
-            if "No such volume" not in str(exc):
-                raise
+            info = json.loads(self._run("info", "--format", "{{json .}}"))
+            root = info.get("DockerRootDir")
+            if not isinstance(root, str) or not root:
+                raise ValueError("DockerRootDir is unavailable")
+            usage = shutil.disk_usage(root)
+        except (RuntimeUnavailable, ValueError, OSError, TypeError):
+            return {"measurement_available": False, "docker_root_dir": None, "total_bytes": None, "free_bytes": None, "free_percent": None, "low_disk": None, "warning_free_percent": None}
+        free_percent = round((usage.free / usage.total) * 100, 2) if usage.total else None
+        try:
+            warning = float(os.getenv("RUNTIME_HOST_DISK_WARNING_FREE_PERCENT", "15"))
+        except ValueError:
+            warning = 15.0
+        warning = min(50.0, max(1.0, warning))
+        return {"measurement_available": True, "docker_root_dir": root, "total_bytes": usage.total, "free_bytes": usage.free, "free_percent": free_percent, "low_disk": free_percent is not None and free_percent <= warning, "warning_free_percent": warning}
+
+    def cleanup_orphaned_workspaces(self, referenced_workspace_ids: set[UUID], *, dry_run: bool = True) -> dict:
+        """Find KuroAI-labelled storage/containers absent from the control-plane registry."""
+        candidates: set[UUID] = set()
+        for kind, args in (
+            ("volume", ("volume", "ls", "-q", "--filter", "label=kuroai.managed=true")),
+            ("container", ("ps", "-aq", "--filter", "label=kuroai.managed=true")),
+        ):
+            identifiers = self._run(*args).splitlines()
+            for identifier in filter(None, identifiers):
+                if kind == "volume":
+                    raw = self._run("volume", "inspect", "--format", "{{json .Labels}}", identifier)
+                else:
+                    if not CONTAINER_ID_RE.fullmatch(identifier):
+                        continue
+                    raw = self._run("inspect", "--format", '{{json .Config.Labels}}', identifier)
+                try:
+                    labels = json.loads(raw)
+                    workspace_id = UUID(labels.get("kuroai.workspace_id", ""))
+                except (ValueError, TypeError, AttributeError):
+                    continue
+                if labels.get("kuroai.managed") == "true" and workspace_id not in referenced_workspace_ids:
+                    candidates.add(workspace_id)
+        removed, failures = [], []
+        for workspace_id in sorted(candidates, key=str):
+            if dry_run:
+                continue
+            try:
+                self.delete_workspace(workspace_id)
+                removed.append(str(workspace_id))
+            except (RuntimeUnavailable, RuntimeNotFound) as exc:
+                failures.append({"workspace_id": str(workspace_id), "reason": str(exc)[:200]})
+        return {"dry_run": dry_run, "orphan_count": len(candidates), "orphan_workspace_ids": sorted(map(str, candidates)), "removed_workspace_ids": removed, "failures": failures}
 
     def delete(self, container_id: str) -> None:
         try:

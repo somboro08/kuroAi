@@ -9,7 +9,7 @@ from uuid import UUID
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 
 from runtime.engine import DockerRuntime, RuntimeConflict, RuntimeExecutionError, RuntimeNotFound, RuntimeUnavailable
-from runtime.schemas import CreateWorkspaceRequest, ExecCommandRequest, ExecCommandResponse, WorkspaceFileReadRequest, WorkspaceFileReadResponse, WorkspaceFileWriteRequest, WorkspaceFileWriteResponse, WorkspaceResponse
+from runtime.schemas import CreateWorkspaceRequest, ExecCommandRequest, ExecCommandResponse, WorkspaceFileReadRequest, WorkspaceFileReadResponse, WorkspaceFileWriteRequest, WorkspaceFileWriteResponse, WorkspaceResponse, OrphanWorkspaceCleanupRequest
 
 logger = logging.getLogger(__name__)
 RUNTIME_ID_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -45,6 +45,18 @@ def create_app(*, engine=None, token: str | None = None) -> FastAPI:
     @app.get("/v1/storage/health")
     def read_storage_health(_: None = Depends(authenticate)):
         return runtime_engine.storage_health()
+
+    @app.get("/v1/host/storage/health")
+    def read_host_storage_health(_: None = Depends(authenticate)):
+        return runtime_engine.host_storage_health()
+
+    @app.post("/v1/maintenance/orphans")
+    def cleanup_orphaned_workspaces(payload: OrphanWorkspaceCleanupRequest, _: None = Depends(authenticate)):
+        try:
+            return runtime_engine.cleanup_orphaned_workspaces(set(payload.referenced_workspace_ids), dry_run=payload.dry_run)
+        except RuntimeUnavailable as exc:
+            logger.warning("Orphan workspace scan failed: %s", exc)
+            raise HTTPException(status_code=503, detail="Orphan workspace scan is unavailable") from exc
 
     @app.post("/v1/workspaces", response_model=WorkspaceResponse, status_code=status.HTTP_201_CREATED)
     def create_workspace(payload: CreateWorkspaceRequest, _: None = Depends(authenticate)):

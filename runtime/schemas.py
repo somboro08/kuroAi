@@ -111,3 +111,10 @@ class WorkspaceFileReadResponse(BaseModel):
     path: str
     content_base64: str
     size_bytes: int
+
+
+class OrphanWorkspaceCleanupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    referenced_workspace_ids: list[UUID] = Field(max_length=10000)
+    dry_run: bool = True
