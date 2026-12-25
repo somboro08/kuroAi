@@ -437,3 +437,20 @@ def heartbeat_agent_workspace(db: Session, user, workspace_id: UUID) -> AgentWor
     db.commit()
     db.refresh(workspace)
     return workspace
+
+
+def cleanup_orphaned_runtime_workspaces(db: Session, *, dry_run: bool = False) -> dict:
+    """Reconcile runtime Docker resources against the complete control-plane workspace registry."""
+    base_url, token = _runtime_config()
+    referenced_ids = list(db.scalars(select(AgentWorkspace.id)).all())
+    result = _runtime_request(
+        "POST",
+        "/v1/maintenance/orphans",
+        base_url,
+        token,
+        {"referenced_workspace_ids": [str(workspace_id) for workspace_id in referenced_ids], "dry_run": dry_run},
+        request_timeout_seconds=60.0,
+    )
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=502, detail="Runtime returned an invalid orphan cleanup report")
+    return result

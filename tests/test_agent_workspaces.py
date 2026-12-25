@@ -481,3 +481,22 @@ def test_stale_provisioning_workspace_is_cleaned_before_idle_expiry(monkeypatch)
         assert workspace_service.cleanup_expired_agent_workspaces(db) == 1
         assert workspace.status == "expired"
         assert calls[-1] == ("DELETE", f"/v1/workspaces/by-workspace/{workspace.id}")
+
+
+def test_orphan_runtime_cleanup_sends_complete_database_registry(monkeypatch):
+    engine = make_db()
+    monkeypatch.setattr(workspace_service, "_runtime_config", lambda: ("http://runner.internal", "secret"))
+    calls = []
+    def fake_request(method, path, base, token, payload=None, **kwargs):
+        calls.append((method, path, payload, kwargs))
+        return {"dry_run": False, "orphan_count": 0, "orphan_workspace_ids": [], "removed_workspace_ids": [], "failures": []}
+    monkeypatch.setattr(workspace_service, "_runtime_request", fake_request)
+    with Session(engine) as db:
+        user, task = setup_task(db)
+        workspace_service.create_agent_workspace(db, user, task.id, AgentWorkspaceCreate())
+        report = workspace_service.cleanup_orphaned_runtime_workspaces(db)
+        assert report["orphan_count"] == 0
+        assert calls[0][0:2] == ("POST", "/v1/maintenance/orphans")
+        assert calls[0][2]["dry_run"] is False
+        assert len(calls[0][2]["referenced_workspace_ids"]) == 1
+        assert calls[0][3]["request_timeout_seconds"] == 60.0

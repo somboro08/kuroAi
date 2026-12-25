@@ -3,20 +3,31 @@ import logging
 import time
 
 from app.db.session import SessionLocal
-from app.services.agent_workspaces import cleanup_expired_agent_workspaces
+from app.services.agent_workspaces import cleanup_expired_agent_workspaces, cleanup_orphaned_runtime_workspaces
 
 logger = logging.getLogger("kuroai.workspace_cleaner")
 POLL_INTERVAL_SECONDS = 30
+ORPHAN_SWEEP_INTERVAL_SECONDS = 10 * 60
 
 
 def run_worker() -> None:
     logger.info("KuroAI workspace cleaner started")
+    last_orphan_sweep = 0.0
     while True:
         try:
             with SessionLocal() as db:
                 cleaned = cleanup_expired_agent_workspaces(db)
                 if cleaned:
                     logger.info("Expired workspaces cleaned", extra={"count": cleaned})
+                now = time.monotonic()
+                if now - last_orphan_sweep >= ORPHAN_SWEEP_INTERVAL_SECONDS:
+                    report = cleanup_orphaned_runtime_workspaces(db, dry_run=False)
+                    logger.info("Runtime orphan reconciliation completed", extra={
+                        "orphan_count": report.get("orphan_count"),
+                        "removed_count": len(report.get("removed_workspace_ids", [])),
+                        "failure_count": len(report.get("failures", [])),
+                    })
+                    last_orphan_sweep = now
         except Exception:
             logger.exception("Workspace cleanup pass failed")
         time.sleep(POLL_INTERVAL_SECONDS)
