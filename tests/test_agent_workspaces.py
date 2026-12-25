@@ -498,10 +498,10 @@ def test_orphan_runtime_cleanup_sends_complete_database_registry(monkeypatch):
         workspace_service.create_agent_workspace(db, user, task.id, AgentWorkspaceCreate())
         report = workspace_service.cleanup_orphaned_runtime_workspaces(db)
         assert report["orphan_count"] == 0
-        assert calls[0][0:2] == ("POST", "/v1/maintenance/orphans")
-        assert calls[0][2]["dry_run"] is False
-        assert len(calls[0][2]["referenced_workspace_ids"]) == 1
-        assert calls[0][3]["request_timeout_seconds"] == 60.0
+        assert calls[-1][0:2] == ("POST", "/v1/maintenance/orphans")
+        assert calls[-1][2]["dry_run"] is False
+        assert len(calls[-1][2]["referenced_workspace_ids"]) == 1
+        assert calls[-1][3]["request_timeout_seconds"] == 60.0
 
 
 @pytest.mark.skipif(not __import__("os").getenv("TEST_POSTGRES_URL"), reason="requires a dedicated PostgreSQL integration database")
