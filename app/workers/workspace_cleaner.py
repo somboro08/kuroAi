@@ -11,11 +11,16 @@ POLL_INTERVAL_SECONDS = 30
 ORPHAN_SWEEP_INTERVAL_SECONDS = 10 * 60
 
 
+def destructive_orphan_cleanup_enabled() -> bool:
+    """Require an explicit deployment opt-in before deleting orphan resources."""
+    return os.getenv("SANDBOX_ORPHAN_CLEANUP_ENABLED", "false").strip().lower() == "true"
+
+
 def run_worker() -> None:
     logger.info("KuroAI workspace cleaner started")
     # Reconciliation is report-only by default. Destructive deletion requires an
     # explicit operator opt-in after validating the control-plane DB snapshot.
-    destructive_orphan_cleanup = os.getenv("SANDBOX_ORPHAN_CLEANUP_ENABLED", "false").strip().lower() == "true"
+    destructive_orphan_cleanup = destructive_orphan_cleanup_enabled()
     last_orphan_sweep = 0.0
     while True:
         try:
