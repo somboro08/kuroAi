@@ -50,6 +50,9 @@ services:
       - ${DOCKER_GID:?Set DOCKER_GID to the host Docker socket group ID}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      # Must match DockerRootDir reported by "docker info". Read-only mount lets
+      # host_storage_health measure the host filesystem, not the runtime container overlay.
+      - /var/lib/docker:/var/lib/docker:ro
     read_only: true
     tmpfs:
       - /tmp:size=32m,noexec,nosuid,nodev

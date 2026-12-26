@@ -1,5 +1,6 @@
 """Periodic cleanup worker for expired isolated agent workspaces."""
 import logging
+import os
 import time
 
 from app.db.session import SessionLocal
@@ -12,6 +13,9 @@ ORPHAN_SWEEP_INTERVAL_SECONDS = 10 * 60
 
 def run_worker() -> None:
     logger.info("KuroAI workspace cleaner started")
+    # Reconciliation is report-only by default. Destructive deletion requires an
+    # explicit operator opt-in after validating the control-plane DB snapshot.
+    destructive_orphan_cleanup = os.getenv("SANDBOX_ORPHAN_CLEANUP_ENABLED", "false").strip().lower() == "true"
     last_orphan_sweep = 0.0
     while True:
         try:
@@ -21,8 +25,9 @@ def run_worker() -> None:
                     logger.info("Expired workspaces cleaned", extra={"count": cleaned})
                 now = time.monotonic()
                 if now - last_orphan_sweep >= ORPHAN_SWEEP_INTERVAL_SECONDS:
-                    report = cleanup_orphaned_runtime_workspaces(db, dry_run=False)
+                    report = cleanup_orphaned_runtime_workspaces(db, dry_run=not destructive_orphan_cleanup)
                     logger.info("Runtime orphan reconciliation completed", extra={
+                        "dry_run": not destructive_orphan_cleanup,
                         "orphan_count": report.get("orphan_count"),
                         "removed_count": len(report.get("removed_workspace_ids", [])),
                         "failure_count": len(report.get("failures", [])),
